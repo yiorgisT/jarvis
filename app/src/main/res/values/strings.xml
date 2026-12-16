@@ -244,4 +244,25 @@
     <string name="steps_load_failed">Couldn’t load the recorded steps.</string>
     <string name="no_steps">No steps were recorded for this task.</string>
     <string name="step_of">Step %1$d of %2$d\n\n%3$s</string>
+
+    <!-- Fork: Greek speech (yiorgisT/jarvis) -->
+    <string name="lang_el">Ελληνικά · Greek</string>
+    <string name="lang_el_hint">Greek commands and Greek replies. Listening uses Google\'s el-GR recognizer (needs the Google app; it may use the internet), or offline Whisper if you download it below. The wake word stays \"Hey Jarvis\".</string>
+    <string name="greek_section">Greek speech</string>
+    <string name="greek_voice_title">Greek voice</string>
+    <string name="greek_voice_ok">Using %1$s.</string>
+    <string name="greek_voice_missing">No Greek voice is installed. Install \"Greek\" in your text-to-speech engine, or replies are read with the default voice.</string>
+    <string name="greek_voice_install">Install Greek voice</string>
+    <string name="greek_voice_test">Test</string>
+    <string name="greek_voice_sample">Γεια σου. Είμαι ο Jarvis και μιλάω ελληνικά.</string>
+    <string name="greek_asr_title">Offline Greek recognition (Whisper)</string>
+    <string name="greek_asr_hint">Optional. Works without the internet and while locked, but answers come a moment later. small is the most accurate; tiny and base often mishear Greek.</string>
+    <string name="greek_asr_model">%1$s · %2$d MB</string>
+    <string name="greek_asr_download">Download</string>
+    <string name="greek_asr_delete">Delete</string>
+    <string name="greek_asr_offline_first">Use offline recognition instead of Google</string>
+    <string name="greek_asr_installed">Whisper %1$s is installed (%2$d MB).</string>
+    <string name="greek_asr_not_installed">Whisper %1$s is not installed (%2$d MB on the phone).</string>
+    <string name="greek_asr_downloading">Downloading Whisper %1$s… %2$d%%</string>
+    <string name="greek_asr_failed">Download failed: %1$s</string>
 </resources>

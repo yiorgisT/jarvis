@@ -33,6 +33,7 @@ object TaskRouting {
 
     /** True when [text] is a question or chat that needs nothing done on the phone. */
     fun isConversation(text: String): Boolean {
+        if (GreekCommands.hasGreek(text)) return GreekCommands.isConversation(text) // fork: Greek questions
         val words = Lexicon.clean(text).split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty()) return false
         if (words.any(::mentionsPhone)) return false

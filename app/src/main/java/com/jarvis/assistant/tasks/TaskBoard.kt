@@ -139,7 +139,8 @@ sealed interface TaskControl {
         private val STATUS = Regex("""^\W*(?:what(?:'s| is| are)?\s+(?:you\s+doing|running|happening)|what\s+are\s+you\s+working\s+on|any\s+tasks?\s+running|task\s+status|status\s+of\s+(?:the\s+)?task|kya\s+kar\s+rahe\s+ho)\W*$""", OPT)
 
         fun parse(raw: String): TaskControl? {
-            val text = raw.trim()
+            // Fork: "ακύρωσε", "στο παρασκήνιο", "τι κάνεις" are read through their English form.
+            val text = com.jarvis.assistant.router.GreekCommands.taskControlForm(raw.trim()) ?: raw.trim()
             if (text.isEmpty()) return null
             BACKGROUND.matchEntire(text)?.let { return Background(it.groupValues[1].trim().ifEmpty { null }) }
             if (STATUS.matches(text)) return Status

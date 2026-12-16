@@ -1,5 +1,7 @@
 package com.jarvis.assistant.agent
 
+import com.jarvis.assistant.router.GreekCommands
+
 /** Known navigation labels and explicit spoken affirmations for app-generated confirmation prompts. */
 object SensitiveActions {
     const val MANUAL = "Please review and complete that action on your phone."
@@ -7,7 +9,8 @@ object SensitiveActions {
         "खोजें", "वापस", "मेन्यू")
 
     fun canNavigate(label: String, editable: Boolean): Boolean =
-        (editable && !needsConfirmation(label)) || label.trim().lowercase() in navigationLabels
+        (editable && !needsConfirmation(label)) || label.trim().lowercase() in navigationLabels ||
+            GreekCommands.words(label).joinToString(" ") in GreekCommands.NAVIGATION_LABELS
 
     private val SENSITIVE = Regex(
         """^\s*(send|call|dial|post|tweet|publish|share|reply|pay|transfer|place order|buy now|confirm payment|delete|submit)\b""",
@@ -26,13 +29,15 @@ object SensitiveActions {
 
     /** "search_edit_text", "Search YouTube", "खोजें": the field searches. */
     fun looksLikeSearch(text: String): Boolean = SEARCH.containsMatchIn(text)
-    private val SEARCH = Regex("""search|query|find|खोज""", RegexOption.IGNORE_CASE)
+    private val SEARCH = Regex("""search|query|find|खोज|αναζήτ|αναζητ|Αναζήτ|ΑΝΑΖΗΤ""", RegexOption.IGNORE_CASE)
 
     /** True if tapping a control with this label sends, places or deletes something. */
-    fun needsConfirmation(label: String): Boolean = label.isNotBlank() && SENSITIVE.containsMatchIn(label)
+    fun needsConfirmation(label: String): Boolean =
+        label.isNotBlank() && (SENSITIVE.containsMatchIn(label) || GreekCommands.isSensitiveLabel(label)) // fork: Greek phone UIs
 
     /** True only for a clear yes. Anything unclear, or containing a no, counts as "not confirmed". */
     fun isYes(answer: String?): Boolean {
+        if (answer != null && GreekCommands.hasGreek(answer)) return GreekCommands.isYes(answer) // fork: "ναι", "προχώρα"
         return answer?.trim()?.trimEnd('.', '!', '?')?.lowercase()?.replace(Regex("\\s+"), " ") in affirmative
     }
 }

@@ -6,6 +6,7 @@ import com.jarvis.assistant.Settings
 import com.jarvis.assistant.ai.AiMode
 import com.jarvis.assistant.ai.Endpoints
 import com.jarvis.assistant.persona.ReplyLanguage
+import com.jarvis.assistant.router.GreekCommands
 
 interface VoiceEngine {
     /** Speak [text], replacing anything currently being said. [onDone] runs on the main thread. */
@@ -18,6 +19,9 @@ interface VoiceEngine {
  * otherwise Android's built-in voice. If a cloud voice fails (no internet, bad key), that sentence
  * is spoken locally instead, so Jarvis never goes silent. Settings are read on every call.
  */
+/** Cloud voices whose models speak Greek (fork). The "custom" server is often Kokoro, which speaks English only. */
+internal val GREEK_CLOUD_VOICES = setOf("openai", "gemini", "elevenlabs")
+
 class Speaker(context: Context, private val offlineOnly: Boolean = false) {
     private val app = context.applicationContext
     private val settings = Settings(app)
@@ -47,7 +51,8 @@ class Speaker(context: Context, private val offlineOnly: Boolean = false) {
         get() = configurationError ?: if (cloudConfig() != null || settings.voiceEngine in CLOUD_VOICES.map { it.id }) cloud.lastError else Kokoro.lastError
 
     fun speak(text: String, onDone: () -> Unit = {}) {
-        val config = cloudConfig()
+        // Fork: Greek text goes only to cloud voices that speak Greek; otherwise Android's Greek voice reads it.
+        val config = cloudConfig()?.takeIf { !GreekCommands.hasGreek(text) || it.id in GREEK_CLOUD_VOICES }
         configurationError = null
         speakingWithSystem = false
         speakingWithKokoro = false
@@ -73,7 +78,8 @@ class Speaker(context: Context, private val offlineOnly: Boolean = false) {
     private fun speakLocally(text: String, onDone: () -> Unit) {
         if (offlineOnly) { speak(text, onDone); return }
         // Kokoro when chosen, or as the fallback for a cloud voice; otherwise Android's voice.
-        if (kokoroReady && settings.voiceEngine != "system") {
+        // Fork: Kokoro speaks English only, so Greek text always goes to Android's Greek voice.
+        if (kokoroReady && settings.voiceEngine != "system" && !GreekCommands.hasGreek(text)) {
             measurable = true
             speakingWithKokoro = true
             // If Kokoro fails on this sentence (it could not load, or ran out of memory), Android's voice says it instead.
@@ -89,7 +95,8 @@ class Speaker(context: Context, private val offlineOnly: Boolean = false) {
         speakingWithSystem = true
         measurable = false
         // Replies are in English, so read them with an English voice whatever the phone's language is.
-        system.locale = java.util.Locale.forLanguageTag(ReplyLanguage.englishTag())
+        // Fork: a reply written in Greek is read with a Greek voice.
+        system.locale = java.util.Locale.forLanguageTag(ReplyLanguage.speechTag(text))
         system.speak(text, onDone)
     }
 
@@ -98,10 +105,13 @@ class Speaker(context: Context, private val offlineOnly: Boolean = false) {
      * meanwhile. Only Kokoro uses this; the other voices start quickly enough without it.
      */
     fun prepare(text: String) {
-        if (cloudConfig() == null && kokoroReady && settings.voiceEngine != "system") {
+        if (cloudConfig() == null && kokoroReady && settings.voiceEngine != "system" && !GreekCommands.hasGreek(text)) {
             Kokoro.prepare(app, text, settings.kokoroSpeaker, settings.voiceSpeed)
         }
     }
+
+    /** The Greek voice is missing on this phone (fork): Android had no installed voice for the last Greek reply. */
+    val greekVoiceMissing get() = usedSystem && system.missingLanguage?.language == "el"
 
     /** Load the voice now so the next reply starts without delay. */
     fun warmUp() { if (usingKokoro) Kokoro.warmUp(app) }

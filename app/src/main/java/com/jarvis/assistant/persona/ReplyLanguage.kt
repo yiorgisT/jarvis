@@ -9,9 +9,14 @@ import java.util.Locale
  */
 object ReplyLanguage {
 
-    /** One line for the model, given with every request. [speechLanguage] is "en" or "hi" (see Settings). */
+    /** One line for the model, given with every request. [speechLanguage] is "en", "hi" or "el" (see Settings). */
     fun instruction(speechLanguage: String): String =
-        if (speechLanguage == "hi") {
+        if (speechLanguage == "el") {
+            // Fork: Greek is both heard and spoken (Android's Greek voice), so the answer is in Greek.
+            "The user speaks Greek and may mix in English words and app names. Always answer in Modern Greek, written " +
+                "in the Greek alphabet, even when the screen or earlier messages are in English. Keep app names, brand " +
+                "names and on-screen labels exactly as written (for example Instagram, Bluetooth, YouTube)."
+        } else if (speechLanguage == "hi") {
             "The user may speak Hindi or Hinglish. Understand it, but always answer in English, in Latin letters, " +
                 "because your voice speaks English only."
         } else {
@@ -24,8 +29,16 @@ object ReplyLanguage {
      */
     fun recognizerTag(speechLanguage: String, phone: Locale = Locale.getDefault()): String = when {
         speechLanguage == "hi" -> "hi-IN"
+        speechLanguage == "el" -> GREEK_TAG
         else -> englishTag(phone)
     }
+
+    /** Greek as spoken in Greece (fork addition). */
+    const val GREEK_TAG = "el-GR"
+
+    /** The voice language for a reply: Greek for text in Greek letters, otherwise English. */
+    fun speechTag(text: String, phone: Locale = Locale.getDefault()): String =
+        if (com.jarvis.assistant.router.GreekCommands.hasGreek(text)) GREEK_TAG else englishTag(phone)
 
     /** English for the phone's region where that is a common variant (India, UK...), otherwise US English. */
     fun englishTag(phone: Locale = Locale.getDefault()): String = when {

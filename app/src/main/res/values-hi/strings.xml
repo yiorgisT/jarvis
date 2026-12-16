@@ -244,4 +244,25 @@
     <string name="steps_load_failed">दर्ज कदम लोड नहीं हो सके।</string>
     <string name="no_steps">इस काम के लिए कोई कदम दर्ज नहीं हुआ।</string>
     <string name="step_of">कदम %1$d / %2$d\n\n%3$s</string>
+
+    <!-- Fork: Greek speech (yiorgisT/jarvis) -->
+    <string name="lang_el">Ελληνικά · ग्रीक</string>
+    <string name="lang_el_hint">ग्रीक कमांड और ग्रीक जवाब। सुनने के लिए Google की el-GR पहचान (Google ऐप चाहिए; यह इंटरनेट इस्तेमाल कर सकता है), या नीचे डाउनलोड करने पर ऑफ़लाइन Whisper। जगाने वाला शब्द \"Hey Jarvis\" ही रहता है।</string>
+    <string name="greek_section">ग्रीक आवाज़</string>
+    <string name="greek_voice_title">ग्रीक बोलने वाली आवाज़</string>
+    <string name="greek_voice_ok">%1$s इस्तेमाल हो रही है।</string>
+    <string name="greek_voice_missing">कोई ग्रीक आवाज़ इंस्टॉल नहीं है। अपने टेक्स्ट-टू-स्पीच इंजन में \"Greek\" इंस्टॉल करें, वरना जवाब डिफ़ॉल्ट आवाज़ में पढ़े जाएंगे।</string>
+    <string name="greek_voice_install">ग्रीक आवाज़ इंस्टॉल करें</string>
+    <string name="greek_voice_test">सुनें</string>
+    <string name="greek_voice_sample">Γεια σου. Είμαι ο Jarvis και μιλάω ελληνικά.</string>
+    <string name="greek_asr_title">ऑफ़लाइन ग्रीक पहचान (Whisper)</string>
+    <string name="greek_asr_hint">वैकल्पिक। इंटरनेट के बिना और फ़ोन लॉक होने पर भी काम करता है, पर जवाब थोड़ी देर से आता है। small सबसे सटीक है; tiny और base ग्रीक अक्सर गलत सुनते हैं।</string>
+    <string name="greek_asr_model">%1$s · %2$d MB</string>
+    <string name="greek_asr_download">डाउनलोड</string>
+    <string name="greek_asr_delete">हटाएं</string>
+    <string name="greek_asr_offline_first">Google की जगह ऑफ़लाइन पहचान इस्तेमाल करें</string>
+    <string name="greek_asr_installed">Whisper %1$s इंस्टॉल है (%2$d MB)।</string>
+    <string name="greek_asr_not_installed">Whisper %1$s इंस्टॉल नहीं है (फ़ोन पर %2$d MB)।</string>
+    <string name="greek_asr_downloading">Whisper %1$s डाउनलोड हो रहा है… %2$d%%</string>
+    <string name="greek_asr_failed">डाउनलोड नहीं हुआ: %1$s</string>
 </resources>

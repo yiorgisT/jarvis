@@ -6,6 +6,25 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 Changes in [yiorgisT/jarvis](https://github.com/yiorgisT/jarvis) that are not yet in a release go here.
 
+### Added
+- **Greek voice interaction** (see `docs/GREEK.md`). Greek (`el-GR`) is a speech language in Settings → Assistant.
+  - Recognition with Android's `SpeechRecognizer` in `el-GR` (no paid API), or optionally offline with multilingual
+    Whisper tiny/base/small through sherpa-onnx (download in the new *Greek* settings card, SHA-256 checked).
+  - Greek and mixed Greek-English commands go through the existing fast-command router (`router/GreekCommands.kt`):
+    apps (also Greek spellings such as "ινσταγκραμ"), toggles, brightness, volume, notifications, navigation, alarms,
+    timers, calls, search, screenshots, modes, multi-step commands; tolerant of accents, case and recognition errors.
+  - Cancellation, stop, confirmations, sensitive-button labels, memory and task controls in Greek.
+  - Greek replies: the model is told to answer in Modern Greek; Jarvis's own sentences are spoken in Greek
+    (`persona/GreekReplies.kt`); Android's best installed Greek voice is chosen automatically.
+  - Brightness commands in English and Greek ("lower the brightness", "Χαμήλωσε τη φωτεινότητα"); needs the
+    *Modify system settings* permission (`WRITE_SETTINGS`), asked for on first use.
+  - Tests: `GreekCommandsTest`, `GreekRepliesTest`, `GreekSpeechTest`, `GreekRealEngineTest` (real Greek audio through
+    Whisper) and the evaluation scripts in `scripts/greek-asr/`.
+
+### Changed
+- `ModelDownloader` can verify a SHA-256 checksum while downloading (used for Whisper).
+- Version 0.3.0 (versionCode 3000).
+
 ## [0.2.0] - 2026-12-16
 
 First release of the yiorgisT/jarvis fork (modified version of judejulius/jarvis, GPL-3.0-only, original copyright

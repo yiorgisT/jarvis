@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -57,13 +58,26 @@ class SystemVoice(context: Context) : VoiceEngine {
             if (!ready) { playbackFailed = true; onDone(); return@post }
             locale?.takeIf { it != appliedLocale }?.let { wanted ->
                 appliedLocale = wanted
-                if (tts.isLanguageAvailable(wanted) >= TextToSpeech.LANG_AVAILABLE) tts.language = wanted
+                // Fork: pick the best installed voice for the language (Greek: an offline el-GR voice if there is one).
+                val voice = runCatching { bestVoice(tts.voices.orEmpty(), wanted) }.getOrNull()
+                if (voice != null && runCatching { tts.setVoice(voice) }.getOrDefault(TextToSpeech.ERROR) == TextToSpeech.SUCCESS) {
+                    missingLanguage = null
+                } else if (tts.isLanguageAvailable(wanted) >= TextToSpeech.LANG_AVAILABLE) {
+                    tts.language = wanted
+                    missingLanguage = null
+                } else {
+                    missingLanguage = wanted
+                }
             }
             val id = UUID.randomUUID().toString()
             pending[id] = onDone
             if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.ERROR) finish(id, failed = true)
         }
     }
+
+    /** Set when the last language asked for has no voice installed (Android then speaks with its default voice). */
+    @Volatile var missingLanguage: Locale? = null
+        private set
 
     /** Stops speaking. Callbacks for the interrupted speech are dropped. */
     fun stop() {
@@ -76,5 +90,23 @@ class SystemVoice(context: Context) : VoiceEngine {
     override fun shutdown() {
         stop()
         tts.shutdown()
+    }
+
+    companion object {
+        /**
+         * The voice to use for [locale] among [voices]: same language, installed, preferring the same country, voices
+         * that work offline, then higher quality and lower latency. Null if no installed voice speaks the language.
+         */
+        fun bestVoice(voices: Collection<Voice>, locale: Locale): Voice? = voices
+            .filter { it.locale.language == locale.language }
+            .filterNot { TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED in it.features.orEmpty() }
+            .sortedWith(
+                compareByDescending<Voice> { it.locale.country == locale.country }
+                    .thenBy { it.isNetworkConnectionRequired }
+                    .thenByDescending { it.quality }
+                    .thenBy { it.latency }
+                    .thenBy { it.name },
+            )
+            .firstOrNull()
     }
 }

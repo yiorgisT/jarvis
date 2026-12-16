@@ -43,6 +43,7 @@ object MemoryIntentParser {
     private const val MAX_FACT = 200
 
     fun parse(raw: String): MemoryIntent? {
+        if (GreekCommands.hasGreek(raw)) return GreekCommands.memoryIntent(raw) // fork: Greek memory phrases
         val s = raw.trim().replace(GREETING, "").trim()
         if (s.isEmpty()) return null
         teach(s)?.let { return it }

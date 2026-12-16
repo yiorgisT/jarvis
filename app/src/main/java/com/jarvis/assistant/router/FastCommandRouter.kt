@@ -11,7 +11,7 @@ object FastCommandRouter {
 
     private val MODE = Regex("""^(?:go |switch to |switch |use |set |turn on )?(offline|online|auto|automatic)(?: mode)?(?: on| karo| kar do| kar de| chalu karo)?$""")
     private val LANG_VERBS = setOf("speak", "listen", "talk", "understand", "reply", "bolo", "suno", "samjho")
-    private val LANG = Regex("""^(?:please )?(?:(?:speak|listen|talk|understand|reply|bolo|suno|samjho)(?: to me)?(?: in| me| mein)? )?(hindi|hinglish|english)(?: mode)?(?: me| mein| on| karo| kar do| suno| samjho| bolo)*$""")
+    private val LANG = Regex("""^(?:please )?(?:(?:speak|listen|talk|understand|reply|bolo|suno|samjho)(?: to me)?(?: in| me| mein)? )?(hindi|hinglish|english|greek)(?: mode)?(?: me| mein| on| karo| kar do| suno| samjho| bolo)*$""")
 
     private val BACK = Regex("""^(?:go |press |navigate |take me )?back(?: button| karo| kar do| jao| chalo| ja)?$|^(?:peeche|piche|wapas|vapas)(?: jao| ja| chalo| karo| kar do)?$""")
     private val HOME = Regex("""^(?:go |press |take me |navigate |show )?(?:to )?(?:the )?home(?: screen| button| page)?(?: par| pe)?(?: jao| ja| chalo| karo| kar do| dikhao)?$""")
@@ -89,7 +89,9 @@ object FastCommandRouter {
     private val OPEN_BLOCKED = setOf("it", "this", "that", "something", "anything", "a", "an", "one", "up")
 
     /** Returns the command if [raw] is a complete simple command, otherwise null. */
-    fun parse(raw: String): FastCommand? {
+    fun parse(spoken: String): FastCommand? {
+        // Fork: a Greek sentence is first rewritten into the English command frame (payload kept), see GreekCommands.
+        val raw = GreekCommands.toCanonical(spoken)
         val t = Lexicon.clean(raw)
         if (t.isEmpty()) return null
         GuideTopic.parse(t)?.let { return it }
@@ -106,6 +108,7 @@ object FastCommandRouter {
             ?: press(t) ?: screenshotOrLock(t) ?: scroll(words)
             ?: volume(t, words) ?: flashlight(words) ?: media(words)
             ?: query(t) ?: timerOrAlarm(t, words) ?: dial(t) ?: callContact(t)
+            ?: BrightnessCommand.parse(t, words)
             ?: settingsPage(t, words) ?: camera(t)
             ?: playYouTube(t)
             ?: open(t)
@@ -134,7 +137,7 @@ object FastCommandRouter {
         // heard inside other speech must not change how Jarvis listens.
         val explicit = "mode" in words || words.first() in LANG_VERBS || words.drop(1).any { it in LANG_VERBS || it == "karo" }
         if (!explicit) return null
-        return FastCommand.SetLanguage(if (m.groupValues[1] == "english") "en" else "hi")
+        return FastCommand.SetLanguage(when (m.groupValues[1]) { "english" -> "en"; "greek" -> "el"; else -> "hi" })
     }
 
     private fun press(t: String): FastCommand? = when {

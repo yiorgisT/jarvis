@@ -72,12 +72,22 @@ object ContactMatcher {
         setOf("husband", "pati"),
         setOf("grandmother", "nani", "dadi", "granny", "grandma"),
         setOf("grandfather", "nana", "dada", "grandpa"),
+        // Fork: Greek, folded, in the forms used after "πάρε τηλέφωνο" ("τη μαμά", "τον μπαμπά").
+        setOf("μαμα", "μανα", "μητερα", "μητερασ", "μαμακα"),
+        setOf("μπαμπα", "μπαμπασ", "πατερα", "πατερασ", "μπαμπακα"),
+        setOf("αδερφο", "αδερφοσ", "αδελφο", "αδελφοσ"),
+        setOf("αδερφη", "αδελφη", "αδερφουλα"),
+        setOf("γυναικα", "συζυγο", "συζυγοσ", "συζυγου"),
+        setOf("αντρα", "αντρασ", "αντρουλη"),
+        setOf("γιαγια", "γιαγιακα"),
+        setOf("παππου", "παππουσ", "παπου", "παπουσ"),
     )
     private val TITLES = setOf("mr", "mrs", "ms", "dr", "sir", "madam", "ji", "uncle", "aunty", "auntie", "shri", "the")
 
     fun normalizeName(raw: String): String {
         val roman = if (Translit.hasDevanagari(raw)) Translit.toRoman(raw) else raw
-        return roman.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        // Fork: Greek names compare without accents ("Μαρία" = "μαρια").
+        return com.jarvis.assistant.router.GreekCommands.fold(java.text.Normalizer.normalize(roman, java.text.Normalizer.Form.NFC).lowercase()).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
     }
 
     private fun tokens(s: String) = normalizeName(s).split(' ').filter { it.isNotEmpty() && it !in TITLES }
@@ -115,7 +125,7 @@ object ContactMatcher {
         val a = tokens(answer)
         if (a.isEmpty()) return null
         val ordinal = mapOf("first" to 0, "pehla" to 0, "pehle" to 0, "1" to 0, "one" to 0, "second" to 1, "doosra" to 1, "dusra" to 1, "2" to 1, "two" to 1, "third" to 2, "teesra" to 2, "3" to 2, "three" to 2)
-        a.firstNotNullOfOrNull { ordinal[it] }?.let { idx -> candidates.getOrNull(idx)?.let { return it } }
+        a.firstNotNullOfOrNull { ordinal[it] ?: com.jarvis.assistant.router.GreekCommands.ORDINALS[it] }?.let { idx -> candidates.getOrNull(idx)?.let { return it } }
         val hits = candidates.filter { c -> val t = tokens(c.name); a.any { w -> w in t || t.any { it.startsWith(w) && w.length >= 3 } } }
         if (hits.size == 1) return hits.single()
         val strict = candidates.filter { c -> val t = tokens(c.name); a.all { w -> w in t } }

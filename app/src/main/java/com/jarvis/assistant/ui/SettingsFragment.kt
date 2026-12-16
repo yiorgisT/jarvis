@@ -106,6 +106,10 @@ class SettingsFragment : Fragment() {
         runCatching {
             refreshers += AssistantSection.attach(requireContext(), settings, ui.scroll.getChildAt(0) as ViewGroup)
         }.onFailure { android.util.Log.e("Settings", "could not add the Assistant section", it) }
+        // Fork: Greek voice and offline Greek recognition, shown while Greek is the speech language.
+        runCatching {
+            refreshers += GreekSpeechSection.attach(requireContext(), settings, ui.scroll.getChildAt(0) as ViewGroup)
+        }.onFailure { android.util.Log.e("Settings", "could not add the Greek section", it) }
         return ui.root
     }
 

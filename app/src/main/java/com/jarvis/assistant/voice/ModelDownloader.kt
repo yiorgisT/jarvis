@@ -25,6 +25,15 @@ object ModelDownloader {
         prune(SpeechModel.dir(context), SpeechModel.KEEP_FILES)
     }
 
+    /**
+     * Offline Greek recognition (fork): one Whisper model. Only the int8 files are kept. The archive's SHA-256 is
+     * checked before anything is unpacked.
+     */
+    fun downloadWhisper(context: Context, model: WhisperModel, progress: (Int) -> Unit) {
+        download(context, model.url, model.dir(context), progress, ::openTarBz2, model.sha256)
+        prune(model.dir(context), model.keepFiles)
+    }
+
     /** Deletes everything in [dir] except [keep] (sample audio, unused model variants). */
     internal fun prune(dir: File, keep: Set<String>) =
         dir.walkBottomUp().filter { it != dir && it.name !in keep }.forEach { it.delete() }
@@ -39,8 +48,10 @@ object ModelDownloader {
         target: File,
         progress: (Int) -> Unit,
         open: (InputStream) -> ArchiveInputStream<*>,
+        sha256: String? = null,
     ) {
         val tmp = File(context.cacheDir, target.name + ".download")
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
         OkHttpClient().newCall(Request.Builder().url(url).build()).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("Download failed: HTTP ${resp.code}")
             val body = resp.body ?: throw IOException("Empty download")
@@ -54,12 +65,20 @@ object ModelDownloader {
                         val n = input.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
+                        digest.update(buf, 0, n)
                         done += n
                         // The last 10% of the bar covers unpacking.
                         val pct = if (total > 0) (done * 90 / total).toInt() else 0
                         if (pct != last) { last = pct; progress(pct) }
                     }
                 }
+            }
+        }
+        if (sha256 != null) {
+            val got = digest.digest().joinToString("") { "%02x".format(it) }
+            if (!got.equals(sha256, ignoreCase = true)) {
+                tmp.delete()
+                throw IOException("Download is corrupt or changed (SHA-256 mismatch)")
             }
         }
         try {

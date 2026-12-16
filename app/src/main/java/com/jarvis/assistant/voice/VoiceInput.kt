@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import com.jarvis.assistant.router.GreekCommands
 import com.k2fsa.sherpa.onnx.EndpointConfig
 import com.k2fsa.sherpa.onnx.EndpointRule
 import com.k2fsa.sherpa.onnx.FeatureConfig
@@ -57,6 +58,10 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var spotter: KeywordSpotter? = null
     @Volatile private var recognizer: OnlineRecognizer? = null
+    /** Offline Greek recognition (fork): loaded only when Greek is the speech language and a Whisper model is installed. */
+    @Volatile private var whisper: WhisperTranscriber? = null
+    /** The Whisper model to load, or null for none. Set by the service; applied by the next [load]. */
+    @Volatile var greekModel: WhisperModel? = null
     @Volatile private var running = false
     /** Set by [release]; a model load still in progress must not bring the microphone back. */
     @Volatile private var released = false
@@ -80,6 +85,13 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
     private var capturedPhrase = ""
 
     @Volatile var wakeEnabled = true
+
+    /**
+     * When false, talking over Jarvis only interrupts it through the "stop" keyword or the wake word, not through any
+     * words. Used for Greek: the English recognizer that compares Jarvis's words with what it hears cannot tell its own
+     * Greek speech from the user's.
+     */
+    @Volatile var bargeInByWords = true
 
     /** Use the phone's echo cancellation so the user can talk over Jarvis. Applies when the microphone next opens. */
     @Volatile var echoCancellation = true
@@ -131,6 +143,9 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
     private val recent = ArrayDeque<FloatArray>()
 
     val canTranscribe get() = recognizer != null
+
+    /** Offline Greek recognition (Whisper) is loaded. */
+    val canTranscribeGreek get() = whisper != null
 
     /** Whether the microphone is open. */
     val isListening get() = running
@@ -216,10 +231,21 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
                     errors += "Offline speech recognition couldn't start; using Google's instead."
                 }
             }
+            val wanted = greekModel?.takeIf { it.isInstalled(context) }
+            if (whisper != null && whisper?.model != wanted) { whisper?.release(); whisper = null }
+            if (whisper == null && wanted != null) {
+                try {
+                    whisper = WhisperTranscriber.load(context, wanted)
+                } catch (e: Throwable) {
+                    Log.e(TAG, "Whisper failed to load", e)
+                    errors += "Offline Greek recognition couldn't start; using Google's instead."
+                }
+            }
             if (released) {
                 // Turned off while loading: free what was just loaded and stay quiet.
                 spotter?.release(); spotter = null
                 recognizer?.release(); recognizer = null
+                whisper?.release(); whisper = null
                 return@Thread
             }
             main.post { if (!released) ready(errors.firstOrNull()) }
@@ -228,7 +254,7 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
 
     /** Opens the microphone and starts listening (for the wake word, and for commands when asked). */
     fun start() {
-        if (released || running || (spotter == null && recognizer == null)) return
+        if (released || running || (spotter == null && recognizer == null && whisper == null)) return
         running = true
         val gen = ++generation
         thread = Thread({ loop(gen) }, "jarvis-mic").apply { start() }
@@ -248,17 +274,25 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
         cancelCommand()
         spotter?.release(); spotter = null
         recognizer?.release(); recognizer = null
+        whisper?.release(); whisper = null
     }
 
     /**
      * Transcribe what the user says next. [onResult] gets the text, or null if nothing was said
      * within [silenceTimeoutMs]. Requires the speech model ([canTranscribe]).
      */
-    fun listenForCommand(silenceTimeoutMs: Long = 7000, onResult: (String?) -> Unit) {
-        val asr = recognizer ?: run { onResult(null); return }
+    fun listenForCommand(silenceTimeoutMs: Long = 7000, onResult: (String?) -> Unit) = listenForCommand(silenceTimeoutMs, "en", onResult)
+
+    /** [language] "el" transcribes with Whisper (when loaded, see [canTranscribeGreek]); anything else with the English model. */
+    fun listenForCommand(silenceTimeoutMs: Long, language: String, onResult: (String?) -> Unit) {
+        val greek = if (language == "el") whisper else null
+        val asr = recognizer
+        if (greek == null && asr == null) { onResult(null); return }
         synchronized(lock) {
             command?.stream?.release()
-            command = CommandSession(asr.createStream(""), silenceTimeoutMs, onResult, echoToStrip, capturedPhrase).apply {
+            val stream = if (greek == null) asr?.createStream("") else null
+            command = CommandSession(stream, silenceTimeoutMs, onResult, echoToStrip, capturedPhrase).apply {
+                if (greek != null) this.greek = GreekCapture(greek, UtteranceCapture(silenceTimeoutMs))
                 pending.addAll(afterWake) // replay what was said right after the wake word
             }
             afterWake.clear()
@@ -273,7 +307,9 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
         synchronized(lock) { command?.stream?.release(); command = null; capturing = false; afterWake.clear(); echoToStrip = null; capturedPhrase = "" }
     }
 
-    private class CommandSession(val stream: OnlineStream, val silenceTimeoutMs: Long, val onResult: (String?) -> Unit, val echo: Set<String>?, val wakePhrase: String) {
+    private class CommandSession(val stream: OnlineStream?, val silenceTimeoutMs: Long, val onResult: (String?) -> Unit, val echo: Set<String>?, val wakePhrase: String) {
+        /** Set for a Greek command transcribed by Whisper instead of [stream]. */
+        var greek: GreekCapture? = null
         val pending = ArrayList<FloatArray>()
         var text = ""
         var samples = 0L
@@ -491,6 +527,7 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
             if (callback != null) main.post { callback(true) }
             return true
         }
+        if (!bargeInByWords) return false
         val stream = echoStream ?: asr.createStream("").also { echoStream = it }
         stream.acceptWaveform(samples, SAMPLE_RATE)
         while (asr.isReady(stream)) asr.decode(stream)
@@ -530,11 +567,13 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
     }
 
     private fun feedCommand(session: CommandSession, samples: FloatArray) {
+        session.greek?.let { feedGreek(session, it, samples); return }
         val asr = recognizer ?: return
-        session.stream.acceptWaveform(samples, SAMPLE_RATE)
-        while (asr.isReady(session.stream)) asr.decode(session.stream)
+        val stream = session.stream ?: return
+        stream.acceptWaveform(samples, SAMPLE_RATE)
+        while (asr.isReady(stream)) asr.decode(stream)
         session.samples += samples.size
-        val text = clean(stripEcho(asr.getResult(session.stream).text, session.echo), session.wakePhrase)
+        val text = clean(stripEcho(asr.getResult(stream).text, session.echo), session.wakePhrase)
         if (text != session.text) {
             synchronized(lock) { session.text = text }
             session.lastChangeAt = session.samples
@@ -546,14 +585,62 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
         val done = when {
             text.isEmpty() -> ms(session.samples) >= session.silenceTimeoutMs        // nobody spoke
             ms(session.samples) >= MAX_COMMAND_MS -> true
-            !continuing && asr.isEndpoint(session.stream) -> true                    // model heard the end
+            !continuing && asr.isEndpoint(stream) -> true                            // model heard the end
             quietFor >= silenceNeededMs(text) -> true                                // words stopped changing
             else -> false
         }
         if (!done) return
         synchronized(lock) { if (command === session) command = null }
-        session.stream.release()
+        stream.release()
         val result = text.ifEmpty { null }
+        main.post { session.onResult(result) }
+    }
+
+    /** Whisper state of a Greek command: audio so far, and audio heard while an earlier part is being transcribed. */
+    private class GreekCapture(val model: WhisperTranscriber, @Volatile var capture: UtteranceCapture) {
+        @Volatile var decoding = false
+        var next: UtteranceCapture? = null
+        val startedAt = SystemClock.elapsedRealtime()
+    }
+
+    /**
+     * Greek command (Whisper): records until the user stops talking, then transcribes on another thread so the
+     * microphone keeps running. If what was heard was only the wake word, Jarvis's own "Ναι;" or one of Whisper's
+     * inventions on noise, listening simply goes on with the audio recorded meanwhile.
+     */
+    private fun feedGreek(session: CommandSession, g: GreekCapture, samples: FloatArray) {
+        val speech = rms(samples) > maxOf(MIN_SPEECH_LEVEL, noiseFloor * gain * 3)
+        if (speech) speechSinceWake = true
+        synchronized(lock) { if (g.decoding) { g.next?.add(samples, speech); return } }
+        when (g.capture.add(samples, speech)) {
+            UtteranceCapture.Decision.CONTINUE -> Unit
+            UtteranceCapture.Decision.NOTHING -> finishGreek(session, null)
+            UtteranceCapture.Decision.DECODE -> {
+                val audio = g.capture.audio()
+                val left = session.silenceTimeoutMs - (SystemClock.elapsedRealtime() - g.startedAt)
+                g.next = UtteranceCapture(left.coerceAtLeast(MIN_RETRY_MS))
+                g.decoding = true
+                Thread({
+                    val raw = g.model.transcribe(audio)
+                    val text = GreekCommands.stripLead(clean(raw, session.wakePhrase)).trim()
+                    Log.i(TAG, "Whisper: ${raw.length} chars heard")
+                    if (text.isNotEmpty() && !GreekCommands.isHallucination(text)) {
+                        synchronized(lock) { session.text = text }
+                        finishGreek(session, text.replaceFirstChar { it.uppercase() })
+                    } else {
+                        synchronized(lock) {
+                            g.capture = g.next ?: UtteranceCapture(MIN_RETRY_MS)
+                            g.next = null
+                            g.decoding = false
+                        }
+                    }
+                }, "jarvis-whisper").start()
+            }
+        }
+    }
+
+    private fun finishGreek(session: CommandSession, result: String?) {
+        synchronized(lock) { if (command !== session) return; command = null }
         main.post { session.onResult(result) }
     }
 
@@ -569,7 +656,8 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
             "the", "a", "an", "of", "in", "on", "into", "aur", "phir", "fir", "uske", "baad", "ke")
 
         /** True when [text] stops in the middle of a sentence, so more is coming. */
-        fun endsMidSentence(text: String): Boolean = words(text).lastOrNull() in CONTINUES
+        fun endsMidSentence(text: String): Boolean =
+            words(text).lastOrNull() in CONTINUES || GreekCommands.words(text).lastOrNull() in GreekCommands.CONTINUES
 
         /**
          * How long the user must have been quiet before [text] is complete: longer when it ends mid-sentence. Short
@@ -610,7 +698,7 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
         /** Whether [heard] is someone talking over Jarvis, rather than Jarvis hearing itself say [spoken]. */
         fun isBargeIn(heard: String, spoken: Set<String>): Boolean {
             val foreign = words(heard).filter { w -> !isEcho(w, spoken) }
-            if (foreign.any { it in STOP_WORDS }) return true
+            if (foreign.any { it in STOP_WORDS || GreekCommands.fold(it) in GreekCommands.STOP_WORDS }) return true
             return foreign.count { it.length >= 2 } >= 3
         }
 
@@ -625,17 +713,20 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
 
         /** "Stop", "never mind" and the like: the user wants Jarvis to stop, not to do something. */
         fun isStopCommand(text: String): Boolean {
+            if (GreekCommands.hasGreek(text)) return GreekCommands.isStop(text)
             val t = words(text).joinToString(" ")
             return t in setOf("stop", "stop it", "stop that", "stop talking", "cancel", "cancel that", "never mind", "nevermind",
                 "shut up", "be quiet", "quiet", "enough", "that's enough", "thats enough", "okay stop", "ok stop", "wait", "hold on", "no stop")
         }
         private const val MIN_SPEECH_LEVEL = 0.02f
+        /** After a Greek transcript turned out empty, listening goes on at least this long. */
+        private const val MIN_RETRY_MS = 4000L
 
         private fun rms(x: FloatArray) = MicGain.rms(x)
         /** The longest command: long enough for several steps said in one go. */
         const val MAX_COMMAND_MS = 30_000L
 
-        private val LEADING_YES = Regex("^(?i)yes[,.!?]*\\s+")
+        private val LEADING_YES = Regex("^(?i)(?:yes|ναι|ναί|Ναι|Ναί)[,.!?;\u037E]*\\s+")
 
         /**
          * Removes the wake word (and anything before it) from the front of a transcript, plus Jarvis's
@@ -653,8 +744,8 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
                     .firstOrNull { heard.take(it) == phrase.takeLast(it) } ?: 0
             } else {
                 for (i in 0 until minOf(3, words.size)) {
-                    val one = letters(words[i])
-                    val two = if (i + 1 < words.size) one + letters(words[i + 1]) else ""
+                    val one = latin(words[i])
+                    val two = if (i + 1 < words.size) one + latin(words[i + 1]) else ""
                     when {
                         one.length >= 4 && editDistance(one, "jarvis") <= 1 -> { cut = i + 1; break }
                         two.length >= 5 && editDistance(two, "jarvis") <= 1 -> { cut = i + 2; break } // "jar vis"
@@ -666,6 +757,9 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
         }
 
         private fun letters(w: String) = w.lowercase().filter { it.isLetter() }
+
+        /** [letters], with a Greek spelling ("Τζάρβις") turned into Latin letters so the wake word is recognised in it. */
+        private fun latin(w: String) = letters(w).let { if (GreekCommands.hasGreek(it)) GreekCommands.transliterate(it) else it }
 
         fun editDistance(a: String, b: String): Int {
             val d = IntArray(b.length + 1) { it }

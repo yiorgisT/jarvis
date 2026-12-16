@@ -44,6 +44,7 @@ import com.jarvis.assistant.memory.MemoryStore
 import com.jarvis.assistant.persona.DailyGreeting
 import com.jarvis.assistant.persona.GreetingStore
 import com.jarvis.assistant.persona.Persona
+import com.jarvis.assistant.persona.GreekReplies
 import com.jarvis.assistant.persona.ReplyLanguage
 import com.jarvis.assistant.runtime.EmbeddedRuntime
 import com.jarvis.assistant.tasks.Interrupt
@@ -68,6 +69,7 @@ import com.jarvis.assistant.voice.ReplyStreamer
 import com.jarvis.assistant.voice.Kokoro
 import com.jarvis.assistant.ui.MainActivity
 import com.jarvis.assistant.voice.CommandListener
+import com.jarvis.assistant.voice.WhisperModel
 import com.jarvis.assistant.voice.Speaker
 import com.jarvis.assistant.voice.VoiceInput
 import java.util.concurrent.CountDownLatch
@@ -342,8 +344,9 @@ class JarvisService : Service() {
      * so Jarvis never hears itself. While the phone is locked only [public] lines are spoken (the time, the volume,
      * "I didn't catch that"); answers that may hold private details wait for an unlock.
      */
-    private fun say(text: String, interruptible: Boolean = false, public: Boolean = false, then: () -> Unit = {}) {
-        if (locked && !public && text != UNLOCK_PROMPT) { main.post(then); return }
+    private fun say(text0: String, interruptible: Boolean = false, public: Boolean = false, then: () -> Unit = {}) {
+        if (locked && !public && text0 != UNLOCK_PROMPT) { main.post(then); return }
+        val text = spoken(text0)
         val id = ++speechId
         val bargeIn = interruptible && settings.interruptByTalking && voice.canTranscribe && voice.isListening
         if (bargeIn) voice.listenWhileSpeaking(text) { stop -> onBargeIn(stop) } else voice.muted = true
@@ -435,11 +438,11 @@ class JarvisService : Service() {
         if (useOfflineAsr) {
             voice.start()
             // Keeps transcribing from the wake word on, so "Hey Jarvis, call mum" works in one breath.
-            voice.listenForCommand(if (followUp) FOLLOW_UP_MS else 7000) { text -> onHeard(text, followUp, interrupted) }
+            voice.listenForCommand(if (followUp) FOLLOW_UP_MS else 7000, commandLanguage) { text -> onHeard(text, followUp, interrupted) }
             if (promptIfQuiet) main.postDelayed({
                 // Not muted: if the user starts talking over it, nothing is lost (a stray "yes" is stripped).
                 if (state == State.LISTENING_COMMAND && !voice.speechSinceWake && voice.partialText.isEmpty()) {
-                    val prompt = wakePrompt()
+                    val prompt = spoken(wakePrompt())
                     island { it.speaking(prompt) { speaker.level() } }
                     speaker.speak(prompt) { island { if (it.isShowing) it.speakingDone() } }
                 }
@@ -447,7 +450,10 @@ class JarvisService : Service() {
         } else if (settings.aiMode == AiMode.OFFLINE || locked) {
             state = State.IDLE
             resumeListening()
-            update("Unlock Jarvis and type your command, or install offline English recognition.")
+            update(
+                if (settings.speechLanguage == "el") "Unlock Jarvis, or install offline Greek recognition (Whisper) in Settings."
+                else "Unlock Jarvis and type your command, or install offline English recognition."
+            )
         } else {
             voice.stop() // Google's recognizer needs the microphone
             val heard: (String?) -> Unit = { text -> onHeard(text, followUp) }
@@ -462,7 +468,20 @@ class JarvisService : Service() {
     private fun wakePrompt(): String = greeting.takeGreeting() ?: "Yes?"
 
     /** Offline English recognition, unless the user chose Hindi/Hinglish (then Google's recognizer is used). */
-    private val useOfflineAsr get() = voice.canTranscribe && settings.speechLanguage == "en"
+    private val useOfflineAsr get() = when (settings.speechLanguage) {
+        "en" -> voice.canTranscribe
+        // Fork: Greek is heard by Google's el-GR recognizer; offline Whisper when chosen, or when Google can't be used.
+        "el" -> voice.canTranscribeGreek && (settings.greekOfflineFirst || locked || settings.aiMode == AiMode.OFFLINE ||
+            !android.speech.SpeechRecognizer.isRecognitionAvailable(this))
+        else -> false
+    }
+
+    /** The language the offline recognizer transcribes ("el" selects Whisper). */
+    private val commandLanguage get() = if (settings.speechLanguage == "el") "el" else "en"
+
+    /** What is actually spoken for [text]: its Greek version when the speech language is Greek (fork). */
+    private fun spoken(text: String): String =
+        if (settings.speechLanguage == "el") GreekReplies.localize(text) else text
 
     private fun googleLanguage(): String = ReplyLanguage.recognizerTag(settings.speechLanguage)
 
@@ -659,6 +678,7 @@ class JarvisService : Service() {
     private fun typeOf(c: FastCommand) = when (c) {
         is FastCommand.Volume, is FastCommand.Flashlight, is FastCommand.Media, is FastCommand.Ask,
         is FastCommand.SetMode, is FastCommand.SetLanguage, is FastCommand.SetAlarm, is FastCommand.SetTimer,
+        is FastCommand.Brightness,
         FastCommand.Screenshot, FastCommand.LockScreen, is FastCommand.RuntimeControl,
         -> TaskType.INSTANT
         else -> TaskType.PHONE
@@ -1014,7 +1034,7 @@ class JarvisService : Service() {
         // A streamed answer was already spoken piece by piece, so the greeting and notes are kept for the next reply.
         val prefix = if (streamed) null else greeting.takePrefix()
         val note = if (streamed) null else pendingNote.also { pendingNote = null }
-        val result = AgentResult(result0.success, listOfNotNull(prefix, note, result0.summary).joinToString(" "))
+        val result = AgentResult(result0.success, listOfNotNull(prefix, note, result0.summary).joinToString(" ") { spoken(it) })
         lastResult = result.summary.takeUnless { locked }
         if (keepInHistory && !locked && settings.aiMode != AiMode.OFFLINE) remember(task, result.summary)
         if (streamed) {
@@ -1067,6 +1087,12 @@ class JarvisService : Service() {
     private fun resumeListening() {
         if (destroyed || !settings.switchedOn || state != State.IDLE) return
         voice.echoCancellation = settings.interruptByTalking
+        // Fork: Greek. Whisper is loaded only when it will be used (it needs 150-450 MB of memory), and talking over
+        // Jarvis interrupts through "stop" or the wake word only (see VoiceInput.bargeInByWords).
+        val greek = settings.speechLanguage == "el"
+        voice.greekModel = if (greek && (settings.greekOfflineFirst || settings.aiMode == AiMode.OFFLINE))
+            WhisperModel.installed(this, settings.greekWhisperModel) else null
+        voice.bargeInByWords = !greek
         voice.load { error ->
             if (destroyed || state != State.IDLE) return@load
             voice.wakeEnabled = settings.wakeWordEnabled
@@ -1164,7 +1190,7 @@ class JarvisService : Service() {
                         latch.countDown()
                     }
                     if (isCancelled) got(null)
-                    else if (useOfflineAsr) voice.listenForCommand(10_000) { got(it) }
+                    else if (useOfflineAsr) voice.listenForCommand(10_000, commandLanguage) { got(it) }
                     else if (settings.aiMode == AiMode.OFFLINE) got(null)
                     else { voice.stop(); google.listen(googleLanguage()) { got(it); if (voice.hasWakeWord) voice.start() } }
                 }

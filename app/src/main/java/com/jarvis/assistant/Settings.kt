@@ -281,10 +281,23 @@ class Settings(context: Context) {
         get() = AiMode.parse(prefs.getString("ai_mode", null))
         set(v) = prefs.edit().putString("ai_mode", v.name).apply()
 
-    /** "en" = offline English recognizer; "hi" = Google recognizer in Hindi (also understands Hinglish). */
+    /**
+     * "en" = offline English recognizer; "hi" = Google recognizer in Hindi (also understands Hinglish);
+     * "el" = Greek (fork): Google's el-GR recognizer, or offline Whisper when installed and chosen; replies in Greek.
+     */
     var speechLanguage: String
         get() = prefs.getString("speech_lang", "en") ?: "en"
-        set(v) = prefs.edit().putString("speech_lang", if (v == "hi") "hi" else "en").apply()
+        set(v) = prefs.edit().putString("speech_lang", if (v == "hi" || v == "el") v else "en").apply()
+
+    /** Greek only: the Whisper model for offline recognition ("tiny", "base", "small"), or "" for none. */
+    var greekWhisperModel: String
+        get() = prefs.getString("greek_whisper", "") ?: ""
+        set(v) = prefs.edit().putString("greek_whisper", v).apply()
+
+    /** Greek only: recognise with Whisper on the phone even when Google's recognizer could be used. */
+    var greekOfflineFirst: Boolean
+        get() = prefs.getBoolean("greek_offline_first", false)
+        set(v) = prefs.edit().putBoolean("greek_offline_first", v).apply()
 
     /** Ask before placing calls or sending messages. */
     var confirmSensitive: Boolean

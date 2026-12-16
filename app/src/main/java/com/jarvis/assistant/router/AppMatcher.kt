@@ -62,11 +62,22 @@ object AppMatcher {
     fun cleanQuery(query: String): String =
         Lexicon.clean(query).split(' ').filter { it.isNotEmpty() && it !in NOISE }.joinToString(" ")
 
+    // Lexicon.clean decomposes accents (NFD); Greek letters are compared composed, then folded.
+    private fun nfc(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC)
+
+    // Fork: Greek labels ("Ρυθμίσεις") are compared without accents, as the spoken query is.
     private fun norm(label: String): String =
-        label.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        GreekCommands.fold(nfc(label).lowercase()).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
     fun match(query: String, installed: List<AppEntry>, learned: (String) -> String? = { null }): AppMatch {
-        val q = cleanQuery(query)
+        val found = matchQuery(query, installed, learned)
+        // Fork: a Greek-spelled name that matched nothing ("βάιμπερ") is tried once more in Latin letters ("vaimper" ~ Viber).
+        if (found.app != null || found.ambiguous.isNotEmpty() || !GreekCommands.hasGreek(query)) return found
+        return matchQuery(GreekCommands.transliterate(nfc(cleanQuery(query))), installed, learned)
+    }
+
+    private fun matchQuery(query: String, installed: List<AppEntry>, learned: (String) -> String?): AppMatch {
+        val q = GreekCommands.fold(nfc(cleanQuery(query)))
         if (q.isEmpty() || installed.isEmpty()) return AppMatch(null)
         val byPackage = installed.associateBy { it.packageName }
 

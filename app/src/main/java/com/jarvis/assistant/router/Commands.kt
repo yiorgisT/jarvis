@@ -3,6 +3,7 @@ package com.jarvis.assistant.router
 import com.jarvis.assistant.ai.AiMode
 
 enum class VolumeChange { UP, DOWN, MUTE, UNMUTE, SET }
+enum class BrightnessChange { UP, DOWN, SET }
 enum class MediaAction { PLAY, PAUSE, NEXT, PREVIOUS }
 enum class QueryKind { TIME, DATE, BATTERY }
 enum class RuntimeAction { DOWNLOAD, STATUS }
@@ -18,6 +19,9 @@ sealed interface FastCommand {
     /** direction is one of: up, down, left, right. */
     data class Scroll(val direction: String) : FastCommand
     data class Volume(val change: VolumeChange, val percent: Int? = null) : FastCommand
+
+    /** Screen brightness (fork). [percent] for SET. */
+    data class Brightness(val change: BrightnessChange, val percent: Int? = null) : FastCommand
 
     /** on = null means toggle. */
     data class Flashlight(val on: Boolean?) : FastCommand

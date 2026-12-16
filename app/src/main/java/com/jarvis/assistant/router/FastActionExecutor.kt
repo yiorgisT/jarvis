@@ -110,6 +110,7 @@ class FastActionExecutor(
             Result(true, !msg.contains("failed"), if (msg.contains("failed")) "I couldn't scroll." else "Scrolled ${cmd.direction}.")
         }
         is FastCommand.Volume -> volume(cmd)
+        is FastCommand.Brightness -> BrightnessCommand.execute(app, cmd, ::startIntent)
         is FastCommand.Flashlight -> flashlight(cmd)
         is FastCommand.Media -> media(cmd.action)
         is FastCommand.WebSearch -> webSearch(cmd)
@@ -545,7 +546,10 @@ class FastActionExecutor(
 
     private fun setLanguage(lang: String): Result {
         settings.speechLanguage = lang
-        return if (lang == "hi") {
+        return if (lang == "el") {
+            // Fork: Greek is heard and answered in Greek.
+            Result(true, true, "Εντάξει. Από τώρα σε ακούω και σου απαντώ στα ελληνικά.")
+        } else if (lang == "hi") {
             Result(true, true, "Okay. I'll listen for Hindi and Hinglish with Google speech recognition, and answer in English.")
         } else {
             Result(true, true, "Okay. English with offline recognition.")
