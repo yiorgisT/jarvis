@@ -6,6 +6,8 @@
 
 **A voice assistant for Android that uses your phone for you.**
 
+*This is [yiorgisT/jarvis](https://github.com/yiorgisT/jarvis), a modified fork of [judejulius/jarvis](https://github.com/judejulius/jarvis) by Mohammad Joud Julius, under the same GPL-3.0 licence. Fork changes since 16 December 2026 are listed in [CHANGELOG.md](CHANGELOG.md); the newest signed APK is at [releases/latest](https://github.com/yiorgisT/jarvis/releases/latest).*
+
 Say *"Hey Jarvis, text Mum I'm on my way"* and Jarvis opens the app, finds the chat, drafts the message and lets you review and tap Send on your phone. It works with Claude, OpenAI, or a model running on your own computer.
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)

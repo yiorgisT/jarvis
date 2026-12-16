@@ -11,6 +11,8 @@ permissions:
 
 env:
   LLAMA_CPP_REF: b12099
+  # The NDK that builds the on-device model runtime (llama-server). Pinned so builds are reproducible.
+  NDK_VERSION: 28.2.13676358
 
 # A newer push to the same branch replaces a build that is still running.
 concurrency:
@@ -20,7 +22,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -29,12 +31,13 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      # Pin the SDK pieces the app compiles against (compileSdk/targetSdk 35) instead of relying on
+      # Pin the SDK pieces the app compiles against (compileSdk/targetSdk 35) and the NDK, instead of relying on
       # whatever the runner image happens to ship.
-      - name: Install Android SDK 35
+      - name: Install Android SDK 35 and NDK
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "platform-tools" "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -44,12 +47,20 @@ jobs:
           path: app/libs/*.aar
           key: sherpa-onnx-${{ hashFiles('app/build.gradle.kts') }}
 
+      # Robolectric downloads a large Android framework jar per SDK level. Maven Central rate-limits repeated
+      # downloads of it per IP, so keep it between runs.
+      - name: Cache Robolectric Android jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('app/build.gradle.kts') }}
+
       - name: Restore on-device model runtimes
         id: llama-cache
         uses: actions/cache/restore@v4
         with:
           path: app/src/main/jniLibs/*/libllama_server.so
-          key: llama-server-three-abis-${{ env.LLAMA_CPP_REF }}-${{ hashFiles('scripts/build-llama-android.sh') }}
+          key: llama-server-three-abis-${{ env.LLAMA_CPP_REF }}-ndk${{ env.NDK_VERSION }}-${{ hashFiles('scripts/build-llama-android.sh') }}
 
       - name: Build on-device model runtimes
         id: llama-build
@@ -63,6 +74,14 @@ jobs:
         with:
           path: app/src/main/jniLibs/*/libllama_server.so
           key: ${{ steps.llama-cache.outputs.cache-primary-key }}
+
+      # CI still produces an APK when llama.cpp fails to build (the runtime is optional for development builds),
+      # but says so loudly. The Release workflow refuses to publish without it.
+      - name: Report missing on-device model runtimes
+        run: |
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            [[ -f "app/src/main/jniLibs/$abi/libllama_server.so" ]] || echo "::warning::No on-device model runtime for $abi in this build"
+          done
 
       # The APK is built and uploaded first, so a failing test or lint rule never hides an installable build.
       # The tests and lint still run below and still turn the workflow red when they fail.

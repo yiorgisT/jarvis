@@ -6,6 +6,13 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val jarvisVersionName = providers.gradleProperty("jarvis.versionName").get()
+val jarvisVersionCode = Regex("""(\d+)\.(\d+)\.(\d+)""").matchEntire(jarvisVersionName)
+    ?.destructured?.let { (major, minor, patch) ->
+        require(minor.toInt() < 1000 && patch.toInt() < 1000) { "minor and patch must be below 1000" }
+        major.toInt() * 1_000_000 + minor.toInt() * 1_000 + patch.toInt()
+    } ?: throw GradleException("jarvis.versionName must look like 1.2.3, not $jarvisVersionName")
+
 android {
     namespace = "com.jarvis.assistant"
     compileSdk = 35
@@ -14,8 +21,10 @@ android {
         applicationId = "com.jarvis.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // The version lives in gradle.properties (jarvis.versionName). The versionCode is derived from it
+        // (major * 1,000,000 + minor * 1,000 + patch), so every higher version installs as an update.
+        versionName = jarvisVersionName
+        versionCode = jarvisVersionCode
     }
 
     splits {

@@ -2,6 +2,40 @@
 
 All notable changes to this project are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## Fork — Unreleased
+
+Changes in [yiorgisT/jarvis](https://github.com/yiorgisT/jarvis) that are not yet in a release go here.
+
+## [0.2.0] - 2026-12-16
+
+First release of the yiorgisT/jarvis fork (modified version of judejulius/jarvis, GPL-3.0-only, original copyright
+Mohammad Joud Julius). It contains every upstream change up to commit `7c06c99` (see upstream's **[Unreleased]**
+section of [CHANGELOG.md](https://github.com/yiorgisT/jarvis/blob/master/CHANGELOG.md)) plus the following fork changes. No app features were removed.
+
+### Added
+- **Release signing for the fork.** Releases are signed with the fork's own persistent key and keep the application ID
+  `com.jarvis.assistant`, so every later release installs as an update. See `docs/RELEASING.md`.
+- **Permanent downloads.** Each release publishes the universal APK twice, as `Jarvis-v<version>.apk` and as
+  `Jarvis-Android.apk` (so `releases/latest/download/Jarvis-Android.apk` always points to the newest one), plus one APK
+  per ABI and `SHA256SUMS.txt`. Release notes come from this file.
+- `CLAUDE.md` (architecture, development, security, testing and release rules), `docs/RELEASING.md` (signing key,
+  GitHub secrets, releases, branching) and `scripts/sync-upstream.sh` (merges upstream updates into a review branch).
+- A fork notice at the top of `README.md`.
+
+### Changed
+- **Version numbers.** The version is set once, as `jarvis.versionName` in `gradle.properties`; `app/build.gradle.kts`
+  derives `versionCode = major × 1,000,000 + minor × 1,000 + patch` (0.2.0 → 2000). Upstream's fixed versionCode 1 is
+  replaced, so versions always increase.
+- **CI** (`.github/workflows/ci.yml`): installs Android SDK 35, build-tools 35.0.0 and NDK 28.2.13676358 explicitly;
+  caches Robolectric's Android jars (Maven Central rate-limits repeated downloads); warns when the on-device runtime is
+  missing for an ABI; verifies the universal APK's signature, 16 KB zipalign and arm64 speech libraries; uploads it as
+  the artifact `Jarvis-Android.apk`. Tests and lint still run on every push and pull request.
+- **Release workflow** (`.github/workflows/release.yml`): checks that the tag matches `jarvis.versionName`, has a
+  changelog section and is newer than the previous release; requires the on-device runtime for all three ABIs (no
+  longer optional for releases); runs lint as well as the unit tests; verifies application ID, versionCode, signer,
+  non-debuggable and alignment for every APK; deletes the keystore from the runner after use.
+- `CONTRIBUTING.md` release steps describe the new version property.
+
 ## [Unreleased]
 
 ### Changed

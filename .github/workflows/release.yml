@@ -1,5 +1,10 @@
 name: Release
 
+# Push a tag v<major>.<minor>.<patch> that matches jarvis.versionName in gradle.properties.
+# Every published APK is signed with the one release key (checked against RELEASE_SIGNER_SHA256),
+# keeps the application ID com.jarvis.assistant and has a higher versionCode than the previous release,
+# so each release installs over the last one as an update.
+
 on:
   push:
     tags: ['v*']
@@ -9,10 +14,18 @@ permissions:
 
 env:
   LLAMA_CPP_REF: b12099
+  NDK_VERSION: 28.2.13676358
+  APPLICATION_ID: com.jarvis.assistant
+
+# Never run two releases at once.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Require release signing
         env:
@@ -22,29 +35,62 @@ jobs:
           HAVE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD != '' }}
           SIGNER_SHA256: ${{ vars.RELEASE_SIGNER_SHA256 }}
         run: |
-          [[ "$HAVE_KEYSTORE" == true && "$HAVE_PASSWORD" == true && "$HAVE_ALIAS" == true && "$HAVE_KEY_PASSWORD" == true ]]
-          [[ "$SIGNER_SHA256" =~ ^[[:xdigit:]]{64}$ ]]
+          missing=0
+          for pair in "KEYSTORE_BASE64 secret:$HAVE_KEYSTORE" "KEYSTORE_PASSWORD secret:$HAVE_PASSWORD" \
+                      "KEY_ALIAS secret:$HAVE_ALIAS" "KEY_PASSWORD secret:$HAVE_KEY_PASSWORD"; do
+            [[ "${pair##*:}" == true ]] || { echo "::error::Missing repository ${pair%%:*}"; missing=1; }
+          done
+          [[ "$SIGNER_SHA256" =~ ^[[:xdigit:]]{64}$ ]] || { echo "::error::Repository variable RELEASE_SIGNER_SHA256 must be 64 hex digits"; missing=1; }
+          exit "$missing"
 
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # every tag, to compare with the previous release
+
+      - name: Check the tag, version and changelog
+        run: |
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "::error::Tag $tag is not v<major>.<minor>.<patch>"; exit 1; }
+          version="$(sed -n 's/^jarvis\.versionName=//p' gradle.properties)"
+          [[ "v$version" == "$tag" ]] || { echo "::error::Tag $tag does not match jarvis.versionName=$version in gradle.properties"; exit 1; }
+          grep -q "^## \[$version\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## [$version]' section"; exit 1; }
+          previous="$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$tag" | head -1 || true)"
+          if [[ -n "$previous" ]]; then
+            highest="$(printf '%s\n%s\n' "$previous" "$tag" | sort -V | tail -1)"
+            [[ "$highest" == "$tag" ]] || { echo "::error::$tag is not newer than $previous: Android would refuse it as an update"; exit 1; }
+          fi
+          echo "Releasing $tag (previous: ${previous:-none})"
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
 
+      - name: Install Android SDK 35 and NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "platform-tools" "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
       - uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache Robolectric Android jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('app/build.gradle.kts') }}
 
       - name: Restore on-device model runtimes
         id: llama-cache
         uses: actions/cache/restore@v4
         with:
           path: app/src/main/jniLibs/*/libllama_server.so
-          key: llama-server-three-abis-${{ env.LLAMA_CPP_REF }}-${{ hashFiles('scripts/build-llama-android.sh') }}
+          key: llama-server-three-abis-${{ env.LLAMA_CPP_REF }}-ndk${{ env.NDK_VERSION }}-${{ hashFiles('scripts/build-llama-android.sh') }}
 
+      # Unlike CI, a release must ship the on-device model runtime for every ABI: this step may not fail.
       - name: Build on-device model runtimes
         id: llama-build
         if: steps.llama-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
         run: bash scripts/build-llama-android.sh
 
       - name: Cache completed native builds
@@ -54,8 +100,14 @@ jobs:
           path: app/src/main/jniLibs/*/libllama_server.so
           key: ${{ steps.llama-cache.outputs.cache-primary-key }}
 
-      - name: Run tests
-        run: ./gradlew testDebugUnitTest
+      - name: Require the on-device model runtime for every ABI
+        run: |
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            [[ -f "app/src/main/jniLibs/$abi/libllama_server.so" ]] || { echo "::error::No on-device model runtime for $abi"; exit 1; }
+          done
+
+      - name: Unit tests and lint
+        run: ./gradlew testDebugUnitTest lintDebug
 
       - name: Build signed release APK
         env:
@@ -64,6 +116,7 @@ jobs:
           JARVIS_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           JARVIS_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          umask 077
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           JARVIS_KEYSTORE="$RUNNER_TEMP/release.jks" ./gradlew assembleRelease
           python3 scripts/check-apk-abis.py release
@@ -72,19 +125,47 @@ jobs:
           done
           cp app/build/outputs/apk/release/app-universal-release.apk "Jarvis-${GITHUB_REF_NAME}.apk"
 
+      - name: Remove the keystore from the runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
       - name: Verify every public APK
         env:
           SIGNER_SHA256: ${{ vars.RELEASE_SIGNER_SHA256 }}
         run: |
-          build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          version="${GITHUB_REF_NAME#v}"
+          IFS=. read -r major minor patch <<< "$version"
+          expected_code=$(( 10#$major * 1000000 + 10#$minor * 1000 + 10#$patch ))
           for apk in Jarvis-"${GITHUB_REF_NAME}"*.apk; do
-            certificates="$("$build_tools/apksigner" verify --print-certs "$apk")"
+            certificates="$("$bt/apksigner" verify --print-certs "$apk")"
             digest="$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' <<< "$certificates")"
-            [[ "${digest,,}" == "${SIGNER_SHA256,,}" ]]
-            [[ "$(apkanalyzer manifest debuggable "$apk")" == false ]]
+            [[ "${digest,,}" == "${SIGNER_SHA256,,}" ]] || { echo "::error::$apk is not signed with the release key"; exit 1; }
+            "$bt/zipalign" -c -P 16 4 "$apk"
+            badging="$("$bt/aapt2" dump badging "$apk")"
+            grep -q "^package: name='$APPLICATION_ID' versionCode='$expected_code' versionName='$version'" <<< "$badging" \
+              || { echo "::error::$apk has the wrong application ID or version"; grep '^package:' <<< "$badging"; exit 1; }
+            ! grep -q "application-debuggable" <<< "$badging" || { echo "::error::$apk is debuggable"; exit 1; }
+            echo "$apk: $APPLICATION_ID $version ($expected_code), signer $digest"
           done
+          # A fixed name for the universal APK gives a permanent link to the newest release:
+          # https://github.com/<owner>/<repo>/releases/latest/download/Jarvis-Android.apk
+          cp "Jarvis-${GITHUB_REF_NAME}.apk" Jarvis-Android.apk
+          sha256sum Jarvis-*.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-Android.apk
+          path: Jarvis-Android.apk
+          if-no-files-found: error
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" Jarvis-"${GITHUB_REF_NAME}"*.apk --title "Jarvis $GITHUB_REF_NAME" --generate-notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # Release notes: this version's CHANGELOG.md section.
+          awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on' CHANGELOG.md > notes.md
+          printf '\n---\nInstall `Jarvis-Android.apk` (all phones) or the APK for your phone'"'"'s ABI. Check downloads against `SHA256SUMS.txt`.\nRelease signing certificate SHA-256: `%s`\n' "${{ vars.RELEASE_SIGNER_SHA256 }}" >> notes.md
+          gh release create "$GITHUB_REF_NAME" Jarvis-*.apk SHA256SUMS.txt --title "Jarvis $GITHUB_REF_NAME" --notes-file notes.md --verify-tag
