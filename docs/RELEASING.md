@@ -70,11 +70,12 @@ Also check that Actions is enabled for the fork: **Actions** tab → *I understa
    follows automatically: `0.2.0` → 2000, `0.2.1` → 2001, `1.0.0` → 1000000.
 3. In `CHANGELOG.md` move the entries from **Fork — Unreleased** into a new `## [<version>] - <YYYY-MM-DD>` section.
 4. Commit (`Release <version>`), push to `master`, wait for CI.
-5. Tag and push the tag:
-   ```bash
-   git tag v<version>
-   git push origin v<version>
-   ```
+5. Start the release, either way:
+   - **From GitHub (no local git needed):** *Actions → Release → Run workflow*, branch `master`, *Run workflow*.
+     The workflow creates the tag `v<version>` on the commit it built.
+   - **From your computer:** `git tag v<version> && git push origin v<version>`.
+
+   (Claude Code cloud sessions can't push tags, so ask Claude to prepare the release commit and then use the button.)
 6. The **Release** workflow publishes `https://github.com/yiorgisT/jarvis/releases/tag/v<version>` with:
    `Jarvis-Android.apk` (universal), `Jarvis-v<version>.apk` (universal), one APK per ABI and `SHA256SUMS.txt`.
    Release assets stay until you delete them. The newest universal APK is always at

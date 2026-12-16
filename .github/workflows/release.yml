@@ -1,6 +1,8 @@
 name: Release
 
-# Push a tag v<major>.<minor>.<patch> that matches jarvis.versionName in gradle.properties.
+# Two ways to release the version in gradle.properties (jarvis.versionName):
+#  - push a tag v<major>.<minor>.<patch> equal to it, or
+#  - Actions > Release > Run workflow on master: the workflow creates the tag v<version> itself.
 # Every published APK is signed with the one release key (checked against RELEASE_SIGNER_SHA256),
 # keeps the application ID com.jarvis.assistant and has a higher versionCode than the previous release,
 # so each release installs over the last one as an update.
@@ -8,6 +10,7 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -43,15 +46,22 @@ jobs:
           [[ "$SIGNER_SHA256" =~ ^[[:xdigit:]]{64}$ ]] || { echo "::error::Repository variable RELEASE_SIGNER_SHA256 must be 64 hex digits"; missing=1; }
           exit "$missing"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0  # every tag, to compare with the previous release
 
       - name: Check the tag, version and changelog
         run: |
-          tag="$GITHUB_REF_NAME"
-          [[ "$tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "::error::Tag $tag is not v<major>.<minor>.<patch>"; exit 1; }
           version="$(sed -n 's/^jarvis\.versionName=//p' gradle.properties)"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$GITHUB_REF" == refs/heads/master ]] || { echo "::error::Run the release from master"; exit 1; }
+            tag="v$version"
+            ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null || { echo "::error::$tag already exists: raise jarvis.versionName first"; exit 1; }
+          else
+            tag="$GITHUB_REF_NAME"
+          fi
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          [[ "$tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "::error::Tag $tag is not v<major>.<minor>.<patch>"; exit 1; }
           [[ "v$version" == "$tag" ]] || { echo "::error::Tag $tag does not match jarvis.versionName=$version in gradle.properties"; exit 1; }
           grep -q "^## \[$version\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## [$version]' section"; exit 1; }
           previous="$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$tag" | head -1 || true)"
@@ -61,7 +71,7 @@ jobs:
           fi
           echo "Releasing $tag (previous: ${previous:-none})"
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
@@ -121,9 +131,9 @@ jobs:
           JARVIS_KEYSTORE="$RUNNER_TEMP/release.jks" ./gradlew assembleRelease
           python3 scripts/check-apk-abis.py release
           for abi in arm64-v8a armeabi-v7a x86_64; do
-            cp "app/build/outputs/apk/release/app-${abi}-release.apk" "Jarvis-${GITHUB_REF_NAME}-${abi}.apk"
+            cp "app/build/outputs/apk/release/app-${abi}-release.apk" "Jarvis-${RELEASE_TAG}-${abi}.apk"
           done
-          cp app/build/outputs/apk/release/app-universal-release.apk "Jarvis-${GITHUB_REF_NAME}.apk"
+          cp app/build/outputs/apk/release/app-universal-release.apk "Jarvis-${RELEASE_TAG}.apk"
 
       - name: Remove the keystore from the runner
         if: always()
@@ -134,10 +144,10 @@ jobs:
           SIGNER_SHA256: ${{ vars.RELEASE_SIGNER_SHA256 }}
         run: |
           bt="$ANDROID_HOME/build-tools/35.0.0"
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           IFS=. read -r major minor patch <<< "$version"
           expected_code=$(( 10#$major * 1000000 + 10#$minor * 1000 + 10#$patch ))
-          for apk in Jarvis-"${GITHUB_REF_NAME}"*.apk; do
+          for apk in Jarvis-"${RELEASE_TAG}"*.apk; do
             certificates="$("$bt/apksigner" verify --print-certs "$apk")"
             digest="$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' <<< "$certificates")"
             [[ "${digest,,}" == "${SIGNER_SHA256,,}" ]] || { echo "::error::$apk is not signed with the release key"; exit 1; }
@@ -150,7 +160,7 @@ jobs:
           done
           # A fixed name for the universal APK gives a permanent link to the newest release:
           # https://github.com/<owner>/<repo>/releases/latest/download/Jarvis-Android.apk
-          cp "Jarvis-${GITHUB_REF_NAME}.apk" Jarvis-Android.apk
+          cp "Jarvis-${RELEASE_TAG}.apk" Jarvis-Android.apk
           sha256sum Jarvis-*.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
@@ -164,8 +174,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           # Release notes: this version's CHANGELOG.md section.
           awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on' CHANGELOG.md > notes.md
           printf '\n---\nInstall `Jarvis-Android.apk` (all phones) or the APK for your phone'"'"'s ABI. Check downloads against `SHA256SUMS.txt`.\nRelease signing certificate SHA-256: `%s`\n' "${{ vars.RELEASE_SIGNER_SHA256 }}" >> notes.md
-          gh release create "$GITHUB_REF_NAME" Jarvis-*.apk SHA256SUMS.txt --title "Jarvis $GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            where=(--target "$GITHUB_SHA")   # creates the tag on the commit that was built
+          else
+            where=(--verify-tag)
+          fi
+          gh release create "$RELEASE_TAG" Jarvis-*.apk SHA256SUMS.txt --title "Jarvis $RELEASE_TAG" --notes-file notes.md "${where[@]}"

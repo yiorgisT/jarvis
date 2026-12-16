@@ -29,8 +29,10 @@ section of [CHANGELOG.md](https://github.com/yiorgisT/jarvis/blob/master/CHANGEL
 - **CI** (`.github/workflows/ci.yml`): installs Android SDK 35, build-tools 35.0.0 and NDK 28.2.13676358 explicitly;
   caches Robolectric's Android jars (Maven Central rate-limits repeated downloads); warns when the on-device runtime is
   missing for an ABI; verifies the universal APK's signature, 16 KB zipalign and arm64 speech libraries; uploads it as
-  the artifact `Jarvis-Android.apk`. Tests and lint still run on every push and pull request.
-- **Release workflow** (`.github/workflows/release.yml`): checks that the tag matches `jarvis.versionName`, has a
+  the artifact `Jarvis-Android.apk`. Tests and lint still run on every push and pull request. Both workflows use
+  `actions/checkout@v5` and `actions/setup-java@v5` (v4 is deprecated).
+- **Release workflow** (`.github/workflows/release.yml`): can also be started with *Actions → Release → Run workflow*
+  on `master`, which creates the `v<version>` tag itself; checks that the tag matches `jarvis.versionName`, has a
   changelog section and is newer than the previous release; requires the on-device runtime for all three ABIs (no
   longer optional for releases); runs lint as well as the unit tests; verifies application ID, versionCode, signer,
   non-debuggable and alignment for every APK; deletes the keystore from the runner after use.

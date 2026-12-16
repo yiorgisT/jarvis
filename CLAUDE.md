@@ -97,7 +97,9 @@ artifact **`Jarvis-Android.apk`**, then runs unit tests and lint.
 
 1. On `master`, set `jarvis.versionName` in `gradle.properties` to a higher version, move the **Fork — Unreleased**
    changelog entries under `## [<version>] - <date>`, commit, push, wait for green CI.
-2. `git tag v<version> && git push origin v<version>`.
+2. Start it: *Actions → Release → Run workflow* on `master` (the workflow creates tag `v<version>`), or push the tag
+   `v<version>` from a local clone. Cloud sessions cannot push tags (the git proxy refuses them): prepare the release
+   commit, then ask the owner to press *Run workflow*.
 3. `.github/workflows/release.yml` checks tag = version = changelog section and that the tag is newer than the last
    release, builds the native runtime for all ABIs (mandatory), runs tests and lint, builds the release APKs signed with
    the stored key, verifies signer SHA-256 = `RELEASE_SIGNER_SHA256`, application ID, versionCode, not debuggable and
