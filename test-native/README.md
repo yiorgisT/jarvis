@@ -6,6 +6,9 @@ Optional files for the real-engine tests (`RealEngineTest`). Not committed.
     curl -L -o kws.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2
     curl -L -o asr.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2
 
-Optional, for `GreekRealEngineTest` (offline Greek with Whisper; the most accurate archive present is used):
+Optional, for `GreekRealEngineTest` and `GreekServiceRealEngineTest` (offline Greek with Whisper Base, the app's
+default; `-Djarvis.whisper` is not needed) and the Piper Greek voice:
 
-    curl -L -o whisper-small.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-small.tar.bz2
+    curl -L -o whisper-base.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.tar.bz2
+    curl -L -o piper-el.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-el_GR-rapunzelina-low.tar.bz2
+    curl -L -o whisper-small.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-small.tar.bz2   # optional

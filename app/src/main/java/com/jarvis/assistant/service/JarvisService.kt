@@ -248,6 +248,9 @@ class JarvisService : Service() {
                 if (state == State.IDLE && voice.hasWakeWord && settings.wakeWordEnabled) {
                     update("Say \"${settings.wakePromptPhrase}\"")
                 }
+                // Fork: the speech language, Greek recognizer or a Greek model changed: load what is now needed.
+                googleGreekFailed = false
+                if (state == State.IDLE) resumeListening()
             }
             ACTION_LISTEN -> if (state == State.IDLE) onWakeWord()
             ACTION_TOGGLE_ISLAND -> settings.showIsland = !settings.showIsland // applied by the preference listener
@@ -260,6 +263,7 @@ class JarvisService : Service() {
         // Android is short of memory: give back the voice model (about 200 MB). It reloads on the next reply.
         if (level >= TRIM_RUNNING_CRITICAL) {
             Kokoro.unload()
+            com.jarvis.assistant.voice.GreekPiper.unload() // fork
             // The on-device model needs about 1 GB; it starts again by itself when it is next needed.
             runCatching { runtime.stop("low memory") }
         }
@@ -456,7 +460,19 @@ class JarvisService : Service() {
             )
         } else {
             voice.stop() // Google's recognizer needs the microphone
-            val heard: (String?) -> Unit = { text -> onHeard(text, followUp) }
+            val heard: (String?) -> Unit = { text ->
+                // Fork: Android's recognizer can't do Greek on this phone (no Greek support, no service, no network):
+                // use Whisper from now on if it is downloaded, instead of failing every command.
+                if (text == null && settings.speechLanguage == "el" && google.failedOutright) {
+                    googleGreekFailed = true
+                    if (voice.canTranscribeGreek) listen(promptIfQuiet = false, followUp = followUp, interrupted = interrupted)
+                    else {
+                        state = State.IDLE
+                        island { it.hide() }
+                        say(GOOGLE_GREEK_FAILED, interruptible = true, public = true) { resumeListening() }
+                    }
+                } else onHeard(text, followUp)
+            }
             val listenOnline = {
                 if (!locked && settings.aiMode != AiMode.OFFLINE) google.listen(googleLanguage(), heard) else heard(null)
             }
@@ -471,10 +487,13 @@ class JarvisService : Service() {
     private val useOfflineAsr get() = when (settings.speechLanguage) {
         "en" -> voice.canTranscribe
         // Fork: Greek is heard by Google's el-GR recognizer; offline Whisper when chosen, or when Google can't be used.
-        "el" -> voice.canTranscribeGreek && (settings.greekOfflineFirst || locked || settings.aiMode == AiMode.OFFLINE ||
-            !android.speech.SpeechRecognizer.isRecognitionAvailable(this))
+        "el" -> voice.canTranscribeGreek && (settings.greekRecognizer != "google" || googleGreekFailed || locked ||
+            settings.aiMode == AiMode.OFFLINE || !android.speech.SpeechRecognizer.isRecognitionAvailable(this))
         else -> false
     }
+
+    /** Set when Android's recognizer failed outright for Greek; Whisper is used until the settings change. */
+    private var googleGreekFailed = false
 
     /** The language the offline recognizer transcribes ("el" selects Whisper). */
     private val commandLanguage get() = if (settings.speechLanguage == "el") "el" else "en"
@@ -1087,11 +1106,11 @@ class JarvisService : Service() {
     private fun resumeListening() {
         if (destroyed || !settings.switchedOn || state != State.IDLE) return
         voice.echoCancellation = settings.interruptByTalking
-        // Fork: Greek. Whisper is loaded only when it will be used (it needs 150-450 MB of memory), and talking over
-        // Jarvis interrupts through "stop" or the wake word only (see VoiceInput.bargeInByWords).
+        // Fork: Greek. Whisper is loaded whenever Greek is the speech language and a model is downloaded: it is the
+        // Greek recognizer, or the fallback when Android's can't be used (locked, offline, no Greek support). Talking
+        // over Jarvis interrupts through "stop" or the wake word only (see VoiceInput.bargeInByWords).
         val greek = settings.speechLanguage == "el"
-        voice.greekModel = if (greek && (settings.greekOfflineFirst || settings.aiMode == AiMode.OFFLINE))
-            WhisperModel.installed(this, settings.greekWhisperModel) else null
+        voice.greekModel = if (greek) WhisperModel.installed(this, settings.greekWhisperModel) else null
         voice.bargeInByWords = !greek
         voice.load { error ->
             if (destroyed || state != State.IDLE) return@load
@@ -1297,6 +1316,14 @@ class JarvisService : Service() {
 
         @Volatile var running = false
             private set
+
+        /** Fork: asks a running Jarvis to load the speech models now in use (after a download or a language change). */
+        fun reloadVoice(context: Context) {
+            if (running) runCatching { start(context, ACTION_WAKE_SETTINGS) }
+        }
+
+        /** Said when Android's recognizer can't do Greek and Whisper is not downloaded (fork). */
+        const val GOOGLE_GREEK_FAILED = "Android's speech recognizer can't recognise Greek on this phone. Download Greek speech recognition (Whisper) in Settings."
         @Volatile var phase = Phase.OFF
             private set
         @Volatile var status = "Off"

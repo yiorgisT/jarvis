@@ -289,15 +289,26 @@ class Settings(context: Context) {
         get() = prefs.getString("speech_lang", "en") ?: "en"
         set(v) = prefs.edit().putString("speech_lang", if (v == "hi" || v == "el") v else "en").apply()
 
-    /** Greek only: the Whisper model for offline recognition ("tiny", "base", "small"), or "" for none. */
+    /** Greek only: the Whisper model for offline recognition ("tiny", "base", "small"); Base unless the user chose another. */
     var greekWhisperModel: String
-        get() = prefs.getString("greek_whisper", "") ?: ""
+        get() = prefs.getString("greek_whisper", "base")?.ifEmpty { "base" } ?: "base"
         set(v) = prefs.edit().putString("greek_whisper", v).apply()
 
-    /** Greek only: recognise with Whisper on the phone even when Google's recognizer could be used. */
-    var greekOfflineFirst: Boolean
-        get() = prefs.getBoolean("greek_offline_first", false)
-        set(v) = prefs.edit().putBoolean("greek_offline_first", v).apply()
+    /**
+     * Greek only: the recognizer for Greek commands. "whisper" = offline Whisper (sherpa-onnx), "google" = Android's
+     * SpeechRecognizer in el-GR, "" = automatic (Whisper when it is downloaded, otherwise Android's recognizer).
+     */
+    var greekRecognizer: String
+        get() = prefs.getString("greek_asr", "") ?: ""
+        set(v) = prefs.edit().putString("greek_asr", if (v == "whisper" || v == "google") v else "").apply()
+
+    /**
+     * Greek only: the voice for Greek replies. "piper" = the downloaded Piper Greek voice (sherpa-onnx), "system" =
+     * Android's text-to-speech in el-GR, "" = automatic (Piper when it is downloaded, otherwise Android's voice).
+     */
+    var greekVoice: String
+        get() = prefs.getString("greek_voice", "") ?: ""
+        set(v) = prefs.edit().putString("greek_voice", if (v == "piper" || v == "system") v else "").apply()
 
     /** Ask before placing calls or sending messages. */
     var confirmSensitive: Boolean

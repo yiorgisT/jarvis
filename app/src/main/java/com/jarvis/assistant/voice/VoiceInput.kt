@@ -137,6 +137,8 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
     private val noiseFloor get() = micGain.noiseFloor
     // Audio heard between the wake word and the command session starting, so no words are lost.
     private val afterWake = ArrayList<FloatArray>()
+    // Fork: how many chunks at the start of [afterWake] are the wake word's own audio (from [recent]).
+    private var wakePreRoll = 0
     private var capturing = false
     // The last 1.5 s heard while waiting for the wake word. The keyword is only confirmed a moment
     // after it's said, so this is replayed into the transcriber to catch words said straight after it.
@@ -293,9 +295,12 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
             val stream = if (greek == null) asr?.createStream("") else null
             command = CommandSession(stream, silenceTimeoutMs, onResult, echoToStrip, capturedPhrase).apply {
                 if (greek != null) this.greek = GreekCapture(greek, UtteranceCapture(silenceTimeoutMs))
-                pending.addAll(afterWake) // replay what was said right after the wake word
+                // Replay what was said right after the wake word. Whisper writes "Hey Jarvis" itself as Greek words
+                // ("Παίδι αρβάς") that no text filter can tell from a command, so it gets only the end of the wake audio.
+                pending.addAll(if (greek != null) afterWake.drop((wakePreRoll - WAKE_TAIL_CHUNKS).coerceAtLeast(0)) else afterWake)
             }
             afterWake.clear()
+            wakePreRoll = 0
             capturing = false
             echoToStrip = null
             capturedPhrase = ""
@@ -304,7 +309,7 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
     }
 
     fun cancelCommand() {
-        synchronized(lock) { command?.stream?.release(); command = null; capturing = false; afterWake.clear(); echoToStrip = null; capturedPhrase = "" }
+        synchronized(lock) { command?.stream?.release(); command = null; capturing = false; afterWake.clear(); wakePreRoll = 0; echoToStrip = null; capturedPhrase = "" }
     }
 
     private class CommandSession(val stream: OnlineStream?, val silenceTimeoutMs: Long, val onResult: (String?) -> Unit, val echo: Set<String>?, val wakePhrase: String) {
@@ -476,7 +481,9 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
                                 afterWake.clear()
                                 capturedPhrase = if (hit == "CUSTOM") phrase else ""
                                 afterWake.addAll(recent) // includes "Jarvis" itself; clean() strips it from the text
-                                capturing = recognizer != null
+                                wakePreRoll = recent.size
+                                // Fork: also with only Whisper loaded, so "Hey Jarvis, άνοιξε ..." in one breath keeps its command.
+                                capturing = recognizer != null || whisper != null
                             }
                             recent.clear()
                             speechSinceWake = false
@@ -544,6 +551,7 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
         val callback = onBargeIn
         synchronized(lock) {
             afterWake.clear()
+            wakePreRoll = 0
             afterWake.addAll(sinceSpeaking) // what they've said so far (with some of Jarvis's echo, stripped later)
             capturing = true
             echoToStrip = spoken
@@ -647,6 +655,8 @@ class VoiceInput(private val context: Context, private val onWake: () -> Unit) {
     companion object {
         private const val TAG = "VoiceInput"
         const val SAMPLE_RATE = 16000
+        /** Fork: chunks (0.1 s each) of the wake word's audio still given to Whisper, for a command said without a pause. */
+        private const val WAKE_TAIL_CHUNKS = 3
         /** Quiet needed after a sentence before it is acted on. Shorter pauses happen between the steps of one request. */
         const val END_OF_SPEECH_MS = 2000L
         /** Quiet needed when the words so far end mid-sentence ("... and", "... then", "search for"). */

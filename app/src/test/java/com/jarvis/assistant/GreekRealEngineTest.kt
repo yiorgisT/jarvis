@@ -46,7 +46,9 @@ class GreekRealEngineTest {
         assumeTrue("real engine or Whisper not set up", File(lib, "libsherpa-onnx-jni.so").exists() && archive != null)
         System.load(File(lib, "libonnxruntime.so").absolutePath)
         System.load(File(lib, "libsherpa-onnx-jni.so").absolutePath)
-        model = System.getProperty("jarvis.whisper")?.let { WhisperModel.parse(it) } ?: archive!!
+        // The app's default is Base; -Djarvis.whisper=small (or tiny) tests another downloaded model.
+        model = System.getProperty("jarvis.whisper")?.let { WhisperModel.parse(it) }
+            ?: WhisperModel.BASE.takeIf { File(models, "whisper-base.tar.bz2").exists() } ?: archive!!
         if (!model.isInstalled(ctx)) {
             ModelDownloader.unpack(File(models, "whisper-${model.id}.tar.bz2"), model.dir(ctx), ModelDownloader::openTarBz2)
             ModelDownloader.prune(model.dir(ctx), model.keepFiles)
@@ -141,6 +143,14 @@ class GreekRealEngineTest {
                 // What small reliably gets right even from robotic formant speech (base and tiny don't: docs/GREEK.md).
                 assertEquals(FastCommand.OpenApp("instagram"), FastCommandRouter.parse(results["open_instagram"]!!))
                 assertEquals(FastCommand.Ask(QueryKind.TIME), FastCommandRouter.parse(results["what_time"]!!))
+            }
+            if (model == WhisperModel.BASE) {
+                // What base gets right from the robotic espeak-ng voice in this microphone loop (docs/GREEK.md).
+                for (name in listOf("open_youtube", "open_camera")) {
+                    val (heard, _) = hear(voice, wav("$name.espeak.wav"))
+                    println("GREEK-ASR model=${model.id} $name -> \"$heard\" -> ${heard?.let { FastCommandRouter.parse(it) }}")
+                    assertTrue("$name: $heard", heard != null && FastCommandRouter.parse(heard) != null)
+                }
             }
 
             // Silence gives nothing (no invented "Υπότιτλοι ..." text).

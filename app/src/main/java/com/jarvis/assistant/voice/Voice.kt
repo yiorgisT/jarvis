@@ -30,7 +30,9 @@ class Speaker(context: Context, private val offlineOnly: Boolean = false) {
     private var usedSystem = false
     private var speakingWithSystem = false
     private var speakingWithKokoro = false
-    val playbackFailed get() = (speakingWithSystem && system.playbackFailed) || (speakingWithKokoro && Kokoro.lastError != null)
+    private var speakingWithPiper = false
+    val playbackFailed get() = (speakingWithSystem && system.playbackFailed) || (speakingWithKokoro && Kokoro.lastError != null) ||
+        (speakingWithPiper && GreekPiper.lastError != null)
     val canSpeakOffline get() = kokoroReady
     private var usedCloud = false
     private var configurationError: String? = null
@@ -40,6 +42,12 @@ class Speaker(context: Context, private val offlineOnly: Boolean = false) {
     val usingKokoro get() = settings.voiceEngine == "kokoro" && kokoroReady
 
     private val kokoroReady get() = Kokoro.isInstalled(app) && !Kokoro.failed
+
+    /** Fork: the Piper Greek voice is downloaded and working. */
+    private val greekPiperReady get() = GreekPiper.isInstalled(app) && !GreekPiper.failed
+
+    /** Fork: Greek text is read by Piper when it is the chosen Greek voice (or "automatic" and downloaded). */
+    private fun piperFor(text: String) = GreekCommands.hasGreek(text) && settings.greekVoice != "system" && greekPiperReady
 
     /** The cloud voice's settings, or null if a cloud voice isn't selected or has no key yet. */
     private fun cloudConfig() = CLOUD_VOICES.firstOrNull { it.id == settings.voiceEngine }?.let { preset ->
@@ -52,12 +60,20 @@ class Speaker(context: Context, private val offlineOnly: Boolean = false) {
 
     fun speak(text: String, onDone: () -> Unit = {}) {
         // Fork: Greek text goes only to cloud voices that speak Greek; otherwise Android's Greek voice reads it.
-        val config = cloudConfig()?.takeIf { !GreekCommands.hasGreek(text) || it.id in GREEK_CLOUD_VOICES }
+        // Fork: Greek text goes to the chosen Greek voice: Piper, or Android's Greek voice. On "automatic" without Piper,
+        // a cloud voice that speaks Greek is used if one is selected.
+        val greek = GreekCommands.hasGreek(text)
+        val config = cloudConfig()?.takeIf { !greek || (it.id in GREEK_CLOUD_VOICES && settings.greekVoice == "" && !greekPiperReady) }
         configurationError = null
         speakingWithSystem = false
         speakingWithKokoro = false
-        if (offlineOnly) {
-            if (kokoroReady) {
+        speakingWithPiper = false
+        if (piperFor(text)) {
+            speakWithPiper(text, onDone)
+        } else if (greek && settings.greekVoice == "system") {
+            speakWithSystem(text, onDone)
+        } else if (offlineOnly) {
+            if (kokoroReady && !greek) {
                 speakingWithKokoro = true
                 Kokoro.speak(app, text, settings.kokoroSpeaker, settings.voiceSpeed, onDone)
             }
@@ -89,6 +105,13 @@ class Speaker(context: Context, private val offlineOnly: Boolean = false) {
         }
     }
 
+    private fun speakWithPiper(text: String, onDone: () -> Unit) {
+        measurable = true
+        speakingWithPiper = true
+        // If Piper can't speak (it failed to load or run), Android's Greek voice says it instead.
+        GreekPiper.speak(app, text, settings.voiceSpeed, onDone) { speakingWithPiper = false; speakWithSystem(text, onDone) }
+    }
+
     private fun speakWithSystem(text: String, onDone: () -> Unit) {
         usedSystem = true
         speakingWithKokoro = false
@@ -114,7 +137,10 @@ class Speaker(context: Context, private val offlineOnly: Boolean = false) {
     val greekVoiceMissing get() = usedSystem && system.missingLanguage?.language == "el"
 
     /** Load the voice now so the next reply starts without delay. */
-    fun warmUp() { if (usingKokoro) Kokoro.warmUp(app) }
+    fun warmUp() {
+        if (usingKokoro) Kokoro.warmUp(app)
+        if (settings.speechLanguage == "el" && settings.greekVoice != "system") GreekPiper.warmUp(app) // fork
+    }
 
     fun stop() {
         Kokoro.stop() // stops the shared speaker output, whichever voice is using it

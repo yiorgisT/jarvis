@@ -22,7 +22,12 @@ import com.jarvis.assistant.service.JarvisService
  */
 class OnboardingActivity : AppCompatActivity() {
 
-    private val DOWNLOADS = listOf(Setup.Item.WAKE_WORD, Setup.Item.SPEECH, Setup.Item.VOICE)
+    // Fork: with Greek chosen, the Greek recognizer and voice take the place of the English ones (which stay offered).
+    private val greek get() = settings.speechLanguage == "el"
+    private val DOWNLOADS get() =
+        if (greek) listOf(Setup.Item.WAKE_WORD, Setup.Item.GREEK_SPEECH, Setup.Item.GREEK_VOICE)
+        else listOf(Setup.Item.WAKE_WORD, Setup.Item.SPEECH, Setup.Item.VOICE)
+    private val SHOWN_DOWNLOADS get() = if (greek) DOWNLOADS + listOf(Setup.Item.SPEECH, Setup.Item.VOICE) else DOWNLOADS
 
     private enum class Step { WELCOME, MICROPHONE, PHONE_CONTROL, BACKGROUND, DOWNLOADS, MODEL, DONE }
 
@@ -113,9 +118,10 @@ class OnboardingActivity : AppCompatActivity() {
                 when { done -> R.string.continue_; step in attempted -> R.string.continue_anyway; else -> R.string.allow })
             Step.DOWNLOADS -> {
                 val downloading = Downloads.progress.isNotEmpty()
-                show(R.drawable.ic_voice, R.string.ob_dl_title, getString(R.string.ob_dl_body),
+                show(R.drawable.ic_voice, R.string.ob_dl_title, getString(if (greek) R.string.ob_dl_body_el else R.string.ob_dl_body),
                     when { done || downloading -> R.string.continue_; else -> R.string.download_all })
-                refreshDownloads = Setup.bindRows(this, ui.stepExtra, DOWNLOADS).also { it() }
+                addLanguageChoice()
+                refreshDownloads = Setup.bindRows(this, ui.stepExtra, SHOWN_DOWNLOADS).also { it() }
             }
             Step.MODEL -> {
                 val primary = settings.primary()
@@ -138,6 +144,23 @@ class OnboardingActivity : AppCompatActivity() {
         ui.stepTitle.setText(title)
         ui.stepBody.text = body
         ui.primaryButton.setText(button)
+    }
+
+    /** Fork: the speech language, chosen before the downloads, since Greek needs its own models. */
+    private fun addLanguageChoice() {
+        addNote(getString(R.string.ob_dl_language))
+        val chips = com.google.android.material.chip.ChipGroup(this).apply { isSingleSelection = true; isSelectionRequired = true }
+        chips.addChoice(getString(R.string.lang_en), "en")
+        chips.addChoice(getString(R.string.lang_el), "el")
+        chips.select(if (greek) "el" else "en")
+        chips.setOnCheckedStateChangeListener { _, _ ->
+            val lang = chips.selectedTag ?: "en"
+            if (lang == settings.speechLanguage || (lang == "en" && !greek)) return@setOnCheckedStateChangeListener
+            settings.speechLanguage = lang
+            JarvisService.reloadVoice(this)
+            ui.root.post { render() }
+        }
+        ui.stepExtra.addView(chips)
     }
 
     private fun addNote(text: String) {

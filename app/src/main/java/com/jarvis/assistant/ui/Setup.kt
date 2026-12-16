@@ -47,6 +47,9 @@ object Setup {
         WAKE_WORD(R.drawable.ic_wave, R.string.item_wake_title, R.string.item_wake_sub, R.string.download, false),
         SPEECH(R.drawable.ic_mic, R.string.item_speech_title, R.string.item_speech_sub, R.string.download, false),
         VOICE(R.drawable.ic_voice, R.string.item_voice_title, R.string.item_voice_sub, R.string.download, false),
+        // Fork: Greek speech models (offline Greek recognition with Whisper Base, and Piper's Greek voice).
+        GREEK_SPEECH(R.drawable.ic_mic, R.string.item_greek_speech_title, R.string.item_greek_speech_sub, R.string.download, false),
+        GREEK_VOICE(R.drawable.ic_voice, R.string.item_greek_voice_title, R.string.item_greek_voice_sub, R.string.download, false),
     }
 
     val PERMISSIONS: Array<String> = buildList {
@@ -61,6 +64,8 @@ object Setup {
         Item.WAKE_WORD -> WakeModel.isInstalled(context)
         Item.SPEECH -> SpeechModel.isInstalled(context)
         Item.VOICE -> Kokoro.isInstalled(context)
+        Item.GREEK_SPEECH -> com.jarvis.assistant.voice.WhisperModel.installed(context, com.jarvis.assistant.Settings(context).greekWhisperModel) != null
+        Item.GREEK_VOICE -> com.jarvis.assistant.voice.GreekPiper.isInstalled(context)
     }
 
     fun remaining(context: Context) = Item.entries.filter { !isDone(context, it) }
@@ -88,7 +93,7 @@ object Setup {
                     Toast.makeText(activity, R.string.toast_battery, Toast.LENGTH_LONG).show()
                 }
             }
-            Item.WAKE_WORD, Item.SPEECH, Item.VOICE -> Downloads.start(activity.applicationContext, item)
+            Item.WAKE_WORD, Item.SPEECH, Item.VOICE, Item.GREEK_SPEECH, Item.GREEK_VOICE -> Downloads.start(activity.applicationContext, item)
         }
     }
 
@@ -151,6 +156,13 @@ object Downloads {
                 when (item) {
                     Setup.Item.VOICE -> ModelDownloader.downloadKokoro(context, report)
                     Setup.Item.SPEECH -> ModelDownloader.downloadSpeech(context, report)
+                    Setup.Item.GREEK_SPEECH -> {
+                        val settings = com.jarvis.assistant.Settings(context)
+                        val model = com.jarvis.assistant.voice.WhisperModel.parse(settings.greekWhisperModel)
+                            ?: com.jarvis.assistant.voice.WhisperModel.BASE
+                        ModelDownloader.downloadWhisper(context, model, report)
+                    }
+                    Setup.Item.GREEK_VOICE -> ModelDownloader.downloadGreekVoice(context, report)
                     else -> ModelDownloader.downloadWakeWord(context, report)
                 }
                 null
@@ -164,6 +176,8 @@ object Downloads {
             main.post {
                 progress.remove(item)
                 if (error != null) errors[item] = error
+                // Fork: a running Jarvis starts using a new Greek model at once.
+                if (error == null) com.jarvis.assistant.service.JarvisService.reloadVoice(context)
                 notifyListeners()
                 Toast.makeText(context, error ?: context.getString(R.string.item_installed, context.getString(item.title)), Toast.LENGTH_SHORT).show()
             }

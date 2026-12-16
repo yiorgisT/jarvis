@@ -11,6 +11,7 @@ import com.google.android.material.chip.ChipGroup
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.jarvis.assistant.R
 import com.jarvis.assistant.Settings
+import com.jarvis.assistant.service.JarvisService
 import com.jarvis.assistant.ai.AiMode
 import com.jarvis.assistant.ai.Endpoints
 import com.jarvis.assistant.ai.LocalServerManager
@@ -50,6 +51,7 @@ object AssistantSection {
             val lang = langChips.selectedTag ?: "en"
             settings.speechLanguage = lang
             langHint.setText(langText(lang))
+            JarvisService.reloadVoice(context) // fork: load the Greek (or English) models at once
         }
 
         view.findViewById<MaterialSwitch>(R.id.confirmSwitch).apply {

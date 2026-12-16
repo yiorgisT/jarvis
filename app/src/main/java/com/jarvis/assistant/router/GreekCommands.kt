@@ -247,7 +247,9 @@ object GreekCommands {
         val f = fold(word).filter { it.isLetter() }
         if (f.isEmpty()) return false
         val latin = if (hasGreek(f)) transliterate(f) else f
-        return latin.length >= 4 && editDistance(latin, "jarvis") <= 1 || f in CALL_NAMES
+        // Whisper writes the English name as Greek: "Τζάρβις", "Ζάρβις", or without its first sound, "αρβάς".
+        return latin.length >= 4 && editDistance(latin, "jarvis") <= 1 || f in CALL_NAMES ||
+            "arv" in latin && latin.length in 4..8 && editDistance(latin, "jarvis") <= 2
     }
 
     /** Drops the wake word, a greeting before it and Jarvis's own "Ναι;"/"Yes?" prompt from the start of [text]. */
@@ -352,7 +354,8 @@ object GreekCommands {
      * (ω/ο; η, υ, ει, οι, υι as ι; αι as ε; double consonants as one). "φωτινότητα" and "φωτεινότητα" sound alike.
      */
     internal fun sound(folded: String): String {
-        var w = folded.replace("ου", "\u0001").replace("αυ", "αβ").replace("ευ", "εβ")
+        // Whisper sometimes spells ξ and ψ as two letters ("ανοίκσε").
+        var w = folded.replace("κσ", "ξ").replace("πσ", "ψ").replace("ου", "\u0001").replace("αυ", "αβ").replace("ευ", "εβ")
             .replace("ει", "ι").replace("οι", "ι").replace("υι", "ι").replace("αι", "ε")
             .replace('η', 'ι').replace('υ', 'ι').replace('ω', 'ο')
         w = buildString { for (c in w) if (isEmpty() || c != last() || c in "αεικο") append(c) }

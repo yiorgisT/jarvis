@@ -15,6 +15,13 @@ import com.jarvis.assistant.tasks.TaskControl
 class CommandListener(private val context: Context) {
     private var recognizer: SpeechRecognizer? = null
 
+    /**
+     * Fork: true when the last [listen] ended with an error that is not "nothing was said" (no recognizer, language
+     * not supported or unavailable, network or server error): the recognizer could not be used at all.
+     */
+    var failedOutright = false
+        private set
+
     fun listen(onResult: (String?) -> Unit) = listen(null, onResult)
 
     /**
@@ -23,7 +30,8 @@ class CommandListener(private val context: Context) {
      */
     fun listen(language: String?, onResult: (String?) -> Unit) {
         cancel()
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) { onResult(null); return }
+        failedOutright = false
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) { failedOutright = true; onResult(null); return }
         val r = SpeechRecognizer.createSpeechRecognizer(context)
         recognizer = r
         var delivered = false
@@ -44,7 +52,12 @@ class CommandListener(private val context: Context) {
                     },
                 )
             }
-            override fun onError(error: Int) = deliver(null)
+            override fun onError(error: Int) {
+                failedOutright = error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT &&
+                    error != SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                android.util.Log.w("CommandListener", "recognizer error $error for $language")
+                deliver(null)
+            }
             override fun onReadyForSpeech(params: Bundle?) = Unit
             override fun onBeginningOfSpeech() = Unit
             override fun onRmsChanged(rmsdB: Float) = Unit

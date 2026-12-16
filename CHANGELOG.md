@@ -21,9 +21,26 @@ Changes in [yiorgisT/jarvis](https://github.com/yiorgisT/jarvis) that are not ye
   - Tests: `GreekCommandsTest`, `GreekRepliesTest`, `GreekSpeechTest`, `GreekRealEngineTest` (real Greek audio through
     Whisper) and the evaluation scripts in `scripts/greek-asr/`.
 
+- **Greek speech models in onboarding and Settings** (0.3.1): choosing *Ελληνικά* at the onboarding download step
+  offers Whisper Base INT8 (Greek recognition, offline) and the Piper `el_GR-rapunzelina-low` Greek voice (sherpa-onnx
+  VITS, non-commercial licence, user-downloaded, SHA-256 checked) next to the original models. Settings → *Greek*
+  selects the recognizer (Automatic / Whisper / Android `el-GR`), the Whisper model and the voice (Automatic / Piper /
+  Android `el-GR`), with download and delete.
+- `GreekServiceRealEngineTest`: wake word, follow-up and microphone-button paths with Greek audio through the real
+  service, Whisper Base and Piper.
+
+### Fixed
+- Greek speech recognition did not work on phones in 0.3.0 (details in `docs/GREEK.md`): a downloaded Whisper model was
+  never used unless a hidden switch was on; Android's recognizer failing for Greek gave no fallback; language changes
+  did not reload the models; the command said right after "Hey Jarvis" was dropped when only Whisper was loaded; and
+  Whisper transcribed the wake word itself as Greek words. Whisper is now used automatically when installed, Android's
+  recognizer falls back to Whisper (or says what to download), and settings changes apply at once.
+- Greek commands spelled "κσ" for "ξ" by Whisper ("Ανοίκσε") are understood.
+
 ### Changed
-- `ModelDownloader` can verify a SHA-256 checksum while downloading (used for Whisper).
-- Version 0.3.0 (versionCode 3000).
+- `ModelDownloader` can verify a SHA-256 checksum while downloading (used for Whisper and Piper).
+- Whisper Base is the default Greek model; the "offline first" switch is replaced by the recognizer choice.
+- Version 0.3.1 (versionCode 3001).
 
 ## [0.2.0] - 2026-12-16
 

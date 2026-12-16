@@ -15,6 +15,10 @@ import java.util.Locale
 object GreekReplies {
     private val EXACT: Map<String, String> = mapOf(
         "Yes?" to "Ναι;",
+        com.jarvis.assistant.service.JarvisService.GOOGLE_GREEK_FAILED to
+            "Η αναγνώριση ομιλίας του Android δεν αναγνωρίζει ελληνικά σε αυτό το κινητό. Κατέβασε την ελληνική αναγνώριση ομιλίας (Whisper) από τις Ρυθμίσεις.",
+        "Unlock Jarvis, or install offline Greek recognition (Whisper) in Settings." to
+            "Ξεκλείδωσε το κινητό ή κατέβασε την ελληνική αναγνώριση ομιλίας (Whisper) από τις Ρυθμίσεις.",
         "Sorry, I didn't catch that." to "Συγγνώμη, δεν σε άκουσα καλά.",
         "Okay" to "Εντάξει.",
         "Okay." to "Εντάξει.",

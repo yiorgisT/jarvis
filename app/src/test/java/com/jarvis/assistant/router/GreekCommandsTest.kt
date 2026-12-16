@@ -58,6 +58,11 @@ class GreekCommandsTest {
         assertEquals(FastCommand.OpenApp("instagram"), p("Τζάρβις, άνοιξε το Instagram"))
         assertTrue(GreekCommands.isWakeWord("Τζάρβις"))
         assertEquals("άνοιξε το Instagram", GreekCommands.stripLead("Ναι; Τζάρβις, άνοιξε το Instagram"))
+        // Whisper base on "Hey Jarvis" said into the real microphone loop (GreekServiceRealEngineTest).
+        assertEquals("Ανοίξε το YouTube!", GreekCommands.stripLead("Παίδι αρβάς! Ανοίξε το YouTube!"))
+        assertEquals("άνοιξε τα μηνύματα", GreekCommands.stripLead("Ζάρβις άνοιξε τα μηνύματα"))
+        assertEquals("άνοιξε το σέρβις", GreekCommands.stripLead("άνοιξε το σέρβις"))
+        assertEquals(FastCommand.OpenApp("youtube"), p("Ανοίκσε το YouTube"))
     }
 
     @Test fun phoneControls() {

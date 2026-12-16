@@ -29,6 +29,10 @@ object ModelDownloader {
      * Offline Greek recognition (fork): one Whisper model. Only the int8 files are kept. The archive's SHA-256 is
      * checked before anything is unpacked.
      */
+    /** Fork: Piper's Greek voice (~67 MB), checked against its SHA-256 before unpacking. */
+    fun downloadGreekVoice(context: Context, progress: (Int) -> Unit) =
+        download(context, GreekPiper.URL, GreekPiper.dir(context), progress, ::openTarBz2, GreekPiper.SHA256)
+
     fun downloadWhisper(context: Context, model: WhisperModel, progress: (Int) -> Unit) {
         download(context, model.url, model.dir(context), progress, ::openTarBz2, model.sha256)
         prune(model.dir(context), model.keepFiles)
